@@ -306,84 +306,173 @@ def draw_paragraph(
 
 def generate_pdf(rows: Sequence[Dict[str, str]]) -> None:
     page_size = (1240, 1754)
-    margin = 78
+    margin = 76
+    content_width = page_size[0] - margin * 2
     pages = []
-
-    page1 = Image.new("RGB", page_size, "white")
-    draw = ImageDraw.Draw(page1)
+    page = Image.new("RGB", page_size, "white")
+    draw = ImageDraw.Draw(page)
     y = margin
+
+    def new_page() -> None:
+        nonlocal page, draw, y
+        pages.append(page)
+        page = Image.new("RGB", page_size, "white")
+        draw = ImageDraw.Draw(page)
+        y = margin
+
+    def ensure_space(height: int) -> None:
+        if y + height > page_size[1] - margin:
+            new_page()
+
+    def add_heading(text: str, level: int = 1) -> None:
+        nonlocal y
+        size = 32 if level == 1 else 25 if level == 2 else 21
+        spacing_before = 26 if level == 2 else 16 if level == 3 else 0
+        ensure_space(spacing_before + size + 28)
+        y += spacing_before
+        draw_text(draw, (margin, y), text, size, True)
+        y += size + 22
+
+    def add_paragraph(text: str, size: int = 18, spacing_after: int = 14, indent: int = 0) -> None:
+        nonlocal y
+        lines = wrap_text(draw, text, size, False, content_width - indent)
+        ensure_space(len(lines) * 30 + spacing_after)
+        for line in lines:
+            draw_text(draw, (margin + indent, y), line, size)
+            y += 30
+        y += spacing_after
+
+    def add_code(text: str) -> None:
+        nonlocal y
+        lines = text.splitlines()
+        box_height = len(lines) * 28 + 26
+        ensure_space(box_height + 16)
+        draw.rectangle([margin, y, page_size[0] - margin, y + box_height], fill="#f9fafb", outline="#e5e7eb")
+        yy = y + 13
+        for line in lines:
+            draw_text(draw, (margin + 18, yy), line, 16)
+            yy += 28
+        y += box_height + 16
+
+    def add_metrics_table() -> None:
+        nonlocal y
+        widths = [170, 100, 90, 360, 360]
+        row_h = 42
+        table_h = row_h * (len(rows) + 1)
+        ensure_space(table_h + 22)
+        headers = ["模型", "预测长度", "实验轮数", "MSE mean±std", "MAE mean±std"]
+        x = margin
+        for header, width in zip(headers, widths):
+            draw.rectangle([x, y, x + width, y + row_h], fill="#f3f4f6", outline="#9ca3af")
+            draw_text(draw, (x + 8, y + 11), header, 15, True)
+            x += width
+        y += row_h
+        for row in rows:
+            x = margin
+            values = [
+                MODEL_LABELS[row["model"]],
+                f"{row['horizon']}天",
+                row["runs"],
+                f"{format_number(float(row['mse_mean']))} ± {format_number(float(row['mse_std']))}",
+                f"{format_number(float(row['mae_mean']))} ± {format_number(float(row['mae_std']))}",
+            ]
+            for value, width in zip(values, widths):
+                draw.rectangle([x, y, x + width, y + row_h], outline="#d1d5db")
+                draw_text(draw, (x + 8, y + 11), value, 15)
+                x += width
+            y += row_h
+        y += 22
+
+    def add_figure(image_name: str, caption: str) -> None:
+        nonlocal y
+        figure = Image.open(project_path("results", "figures", image_name)).convert("RGB")
+        max_w = content_width
+        max_h = 610
+        ratio = min(max_w / figure.width, max_h / figure.height)
+        figure = figure.resize((int(figure.width * ratio), int(figure.height * ratio)))
+        ensure_space(figure.height + 70)
+        x = margin + (content_width - figure.width) // 2
+        page.paste(figure, (x, y))
+        y += figure.height + 8
+        caption_w = text_width(draw, caption, 16)
+        draw_text(draw, (margin + (content_width - caption_w) / 2, y), caption, 16)
+        y += 42
+
     draw_text(draw, (margin, y), "家庭电力消耗多变量时间序列预测实验报告", 34, True)
     y += 64
     env_info = read_json(project_path("results", "environment.json"))
     config = read_json(project_path("config", "project_config.json"))
-    y = draw_paragraph(
-        draw,
-        (margin, y),
-        f"实验环境：Linux + NVIDIA A100 GPU；Python {env_info['python']}，PyTorch {env_info['pytorch']}，CUDA {env_info['torch_cuda']}，GPU {env_info['gpu_name']}。",
-        20,
-        page_size[0] - margin * 2,
-        32,
-    )
-    y += 28
-    draw_text(draw, (margin, y), "实验设置", 25, True)
-    y += 42
-    bullets = [
-        f"输入窗口：过去 {config['inputWindow']} 天多变量时间序列。",
-        f"预测长度：未来 90 天和 365 天 global_active_power。",
-        "模型：LSTM、Transformer、CNN-Transformer。",
-        f"每轮训练上限：100 epoch；早停 patience={config['earlyStopping']['patience']}；随机种子：{config['seeds']}。",
-        "最大训练预算：3 × 2 × 5 × 100 = 3000 epoch，实际轮数由 early stopping 决定。",
-        "指标：MSE 与 MAE，报告 mean±std；未新增 RMSE_kWh / MAE_kWh 辅助指标。",
-    ]
-    for item in bullets:
-        y = draw_paragraph(draw, (margin, y), f"- {item}", 20, page_size[0] - margin * 2, 34)
-        y += 8
-    y += 18
-    draw_text(draw, (margin, y), "结果表", 25, True)
-    y += 44
-    headers = ["模型", "长度", "runs", "MSE mean±std", "MAE mean±std"]
-    widths = [260, 110, 90, 330, 330]
-    x = margin
-    for header, width in zip(headers, widths):
-        draw.rectangle([x, y, x + width, y + 42], fill="#f3f4f6", outline="#9ca3af")
-        draw_text(draw, (x + 10, y + 10), header, 17)
-        x += width
-    y += 42
-    for row in rows:
-        x = margin
-        values = [
-            MODEL_LABELS[row["model"]],
-            f"{row['horizon']}天",
-            row["runs"],
-            f"{format_number(float(row['mse_mean']))} ± {format_number(float(row['mse_std']))}",
-            f"{format_number(float(row['mae_mean']))} ± {format_number(float(row['mae_std']))}",
-        ]
-        for value, width in zip(values, widths):
-            draw.rectangle([x, y, x + width, y + 42], outline="#d1d5db")
-            draw_text(draw, (x + 10, y + 10), value, 17)
-            x += width
-        y += 42
-    pages.append(page1)
+    preprocess = read_json(project_path("data", "processed", "preprocess_summary.json"))
 
-    figure_page_size = (1754, 1240)
-    figure_margin = 70
-    for title, image_name in [
-        ("MSE 指标对比", "metrics_mse.png"),
-        ("90 天预测曲线对比", "comparison_h90.png"),
-        ("365 天预测曲线对比", "comparison_h365.png"),
-    ]:
-        page = Image.new("RGB", figure_page_size, "white")
-        draw = ImageDraw.Draw(page)
-        draw_text(draw, (figure_margin, figure_margin), title, 30, True)
-        figure = Image.open(project_path("results", "figures", image_name)).convert("RGB")
-        max_w = figure_page_size[0] - figure_margin * 2
-        max_h = figure_page_size[1] - figure_margin * 2 - 95
-        ratio = min(max_w / figure.width, max_h / figure.height)
-        figure = figure.resize((int(figure.width * ratio), int(figure.height * ratio)))
-        x = (figure_page_size[0] - figure.width) // 2
-        y = figure_margin + 80 + max(0, (max_h - figure.height) // 2)
-        page.paste(figure, (x, y))
-        pages.append(page)
+    add_paragraph("学生姓名、学号、贡献说明请在提交前填写。本文实验代码与数据处理流程均由脚本自动复现；报告文字使用 AI 辅助整理，并保留必要参考文献。", 17)
+
+    add_heading("1. 问题介绍", 2)
+    add_paragraph(
+        "本项目使用 UCI Machine Learning Repository 的 Individual Household Electric Power Consumption 数据集，并融合 Météo-France 月度天气数据，对法国一户家庭的日级总有功功率进行多变量时间序列预测。预测目标为未来每日 global_active_power 曲线。按照课程要求，输入为过去 90 天的多变量序列，分别预测未来 90 天和 365 天；两个预测长度分别训练，参数不共用。"
+    )
+    add_paragraph(
+        f"本次重跑采用 Linux + NVIDIA A100 GPU + Python/PyTorch 环境。环境记录为：Python {env_info['python']}，PyTorch {env_info['pytorch']}，CUDA {env_info['torch_cuda']}，GPU {env_info['gpu_name']}。"
+    )
+
+    add_heading("2. 模型", 2)
+    add_heading("2.1 数据预处理", 3)
+    add_paragraph(
+        f"原始电力数据粒度为 1 分钟，时间范围为 {preprocess['dateStart']} 至 {preprocess['dateEnd']}。预处理时将分钟级数据聚合为日级数据：global_active_power、global_reactive_power、sub_metering_1、sub_metering_2、sub_metering_3 按天求和，voltage 与 global_intensity 按天求均值，并构造："
+    )
+    add_code(
+        "sub_metering_remainder = global_active_power * 1000 / 60\n"
+        "                         - sub_metering_1 - sub_metering_2 - sub_metering_3"
+    )
+    add_paragraph(
+        f"天气数据选用 {config['weatherStation']['name']} 站，提取 RR、NBJRR1、NBJRR5、NBJRR10、NBJBROU。其中 RR 按作业说明除以 10。月度气象变量扩展到对应月份的每日样本，同时加入月份、星期、年内日和周末等周期性特征。"
+    )
+    add_paragraph(
+        f"样本构造沿用原项目：input_window = {config['inputWindow']}，horizons = {config['horizons']}，按时间顺序划分 train/test，并从训练样本尾部切出验证集。归一化器只使用训练样本拟合，验证集和测试集只应用训练阶段得到的均值与标准差，避免测试集泄漏。"
+    )
+
+    add_heading("2.2 LSTM", 3)
+    add_paragraph("LSTM 模型使用单层 LSTM 编码 90 × 20 的输入序列，再通过线性层直接输出未来 90 天或 365 天预测向量。该模型作为循环神经网络基线，考察门控记忆机制对用电序列的拟合能力。")
+
+    add_heading("2.3 Transformer", 3)
+    add_paragraph("Transformer 模型采用 Encoder-only 结构。输入特征先投影到 d_model=16 的隐藏空间并加入正余弦位置编码，然后通过单层自注意力 Encoder 和前馈网络建模日期之间的依赖，最后展平并用线性层输出多步预测。")
+
+    add_heading("2.4 CNN-Transformer 改进模型", 3)
+    add_paragraph("开放题采用 CNN-Transformer：在 Transformer Encoder 前加入一维卷积层，先提取连续几天的局部用电波动和周期模式，再交给注意力模块建模较长距离依赖。该结构为长期预测引入局部平滑和局部模式提取的归纳偏置。")
+
+    add_heading("3. 结果与分析", 2)
+    add_paragraph(
+        f"本次实验将每轮训练上限从原来的 6 epoch 改为 100 epoch，并启用 early stopping：验证集损失连续 {config['earlyStopping']['patience']} 个 epoch 未改善时停止，恢复验证集最优权重。每个模型、每个预测长度均使用 5 个随机种子 {config['seeds']} 独立训练；最大训练预算为 3 × 2 × 5 × 100 = 3000 epoch，实际训练轮数由早停决定。评价指标为课程要求的 MSE 与 MAE，并报告 mean±std。本文未新增 RMSE_kWh / MAE_kWh 等辅助指标，以下表格均为强制指标 MSE/MAE。"
+    )
+    add_metrics_table()
+    for row in best_by_horizon(rows):
+        add_paragraph(
+            f"在 {row['horizon']} 天预测任务中，按平均 MSE 计算表现最好的方法为 {MODEL_LABELS[row['model']]}，平均 MSE 为 {format_number(float(row['mse_mean']))}，平均 MAE 为 {format_number(float(row['mae_mean']))}。"
+        )
+
+    add_figure("comparison_h90.png", "图 1：90 天预测曲线对比")
+    add_figure("comparison_h365.png", "图 2：365 天预测曲线对比")
+    add_figure("metrics_mse.png", "图 3：MSE 指标对比")
+    add_paragraph(
+        "从结果可以观察到，长期预测通常更难维持日级波动与季节趋势，因此 365 天任务对模型稳定性要求更高。LSTM 将历史窗口压缩为隐状态，输出通常更平滑；Transformer 可直接建模输入窗口内任意日期关系，但在小样本日级数据上对初始化更敏感；CNN-Transformer 通过卷积前端提取局部模式，在结构上更适合同时处理局部连续性和较长依赖。"
+    )
+
+    add_heading("4. 讨论", 2)
+    add_paragraph(
+        f"本实验主要难点包括：分钟级缺失值和日级聚合会影响指标尺度；日级样本总量为 {preprocess['dailyRows']} 天，深度模型容易出现过拟合或训练不稳定；天气数据为月度频率，对每日用电变化的解释能力有限。后续可以加入节假日特征、更高频天气变量、学习率调度、多尺度窗口，或尝试 Informer、Autoformer 等长序列预测结构。"
+    )
+
+    add_heading("参考文献", 2)
+    references = [
+        "[1] UCI Machine Learning Repository. Individual Household Electric Power Consumption. https://archive.ics.uci.edu/dataset/235/individual+household+electric+power+consumption",
+        "[2] Météo-France / data.gouv.fr. Données climatologiques de base mensuelles. https://www.data.gouv.fr/datasets/donnees-climatologiques-de-base-mensuelles",
+        "[3] Hochreiter, S., & Schmidhuber, J. Long Short-Term Memory. Neural Computation, 1997.",
+        "[4] Vaswani, A., et al. Attention Is All You Need. NeurIPS, 2017.",
+        "[5] Bai, S., Kolter, J. Z., & Koltun, V. An Empirical Evaluation of Generic Convolutional and Recurrent Networks for Sequence Modeling. arXiv, 2018.",
+    ]
+    for reference in references:
+        add_paragraph(reference, 16, spacing_after=8)
+
+    pages.append(page)
 
     pages[0].save(project_path("reports", "report.pdf"), save_all=True, append_images=pages[1:])
 
