@@ -1,0 +1,52 @@
+{
+  "inputWindow": 90,
+  "horizons": [90, 365],
+  "seeds": [7, 11, 13, 17, 19],
+  "testRatio": 0.2,
+  "validationRatio": 0.15,
+  "batchSize": 64,
+  "epochs": {
+    "lstm": 6,
+    "transformer": 6,
+    "cnn_transformer": 6
+  },
+  "learningRate": {
+    "lstm": 0.006,
+    "transformer": 0.004,
+    "cnn_transformer": 0.004
+  },
+  "modelSize": {
+    "lstmUnits": 16,
+    "dModel": 16,
+    "dFF": 32,
+    "convKernel": 5
+  },
+  "weatherStation": {
+    "numPoste": "75114001",
+    "name": "PARIS-MONTSOURIS",
+    "sourceFile": "data/raw/weather/MENSQ_75_previous-1950-2024.csv"
+  },
+  "featureColumns": [
+    "global_active_power",
+    "global_reactive_power",
+    "voltage",
+    "global_intensity",
+    "sub_metering_1",
+    "sub_metering_2",
+    "sub_metering_3",
+    "sub_metering_remainder",
+    "RR",
+    "NBJRR1",
+    "NBJRR5",
+    "NBJRR10",
+    "NBJBROU",
+    "month_sin",
+    "month_cos",
+    "dow_sin",
+    "dow_cos",
+    "doy_sin",
+    "doy_cos",
+    "is_weekend"
+  ],
+  "targetColumn": "global_active_power"
+}

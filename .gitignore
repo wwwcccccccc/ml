@@ -1,0 +1,13 @@
+node_modules/
+.venv/
+npm-debug.log*
+
+# Raw data is kept locally and regenerated/downloaded from public sources.
+# It is too large for normal GitHub submission.
+data/raw/
+
+# Assignment prompt kept locally, not part of the code submission.
+2026-专硕机器学习课程考核.pdf
+
+*.tmp
+*.log

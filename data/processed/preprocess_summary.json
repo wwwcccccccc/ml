@@ -1,0 +1,40 @@
+{
+  "dailyRows": 1442,
+  "dateStart": "2006-12-16",
+  "dateEnd": "2010-11-26",
+  "totalMinuteRows": 2075259,
+  "usableMinuteRows": 2049280,
+  "droppedMinuteRows": 25979,
+  "weatherStation": {
+    "numPoste": "75114001",
+    "name": "PARIS-MONTSOURIS",
+    "sourceFile": "data/raw/weather/MENSQ_75_previous-1950-2024.csv"
+  },
+  "featureColumns": [
+    "global_active_power",
+    "global_reactive_power",
+    "voltage",
+    "global_intensity",
+    "sub_metering_1",
+    "sub_metering_2",
+    "sub_metering_3",
+    "sub_metering_remainder",
+    "RR",
+    "NBJRR1",
+    "NBJRR5",
+    "NBJRR10",
+    "NBJBROU",
+    "month_sin",
+    "month_cos",
+    "dow_sin",
+    "dow_cos",
+    "doy_sin",
+    "doy_cos",
+    "is_weekend"
+  ],
+  "targetColumn": "global_active_power",
+  "sampleFiles": [
+    "data/samples/samples_h90.csv",
+    "data/samples/samples_h365.csv"
+  ]
+}

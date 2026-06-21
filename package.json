@@ -1,0 +1,18 @@
+{
+  "name": "household-power-forecasting",
+  "version": "1.0.0",
+  "description": "Machine learning coursework for household electric power forecasting.",
+  "private": true,
+  "main": "src/train.js",
+  "scripts": {
+    "download:data": "powershell -ExecutionPolicy Bypass -File scripts/download_data.ps1",
+    "prepare": "node src/prepare_data.js",
+    "train": "node src/train.js",
+    "plot": "node src/plot_results.js",
+    "report": "node src/generate_report.js",
+    "pipeline": "npm run prepare && npm run train && npm run plot && npm run report"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "^4.22.0"
+  }
+}
