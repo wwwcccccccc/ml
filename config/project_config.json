@@ -10,6 +10,11 @@
     "transformer": 100,
     "cnn_transformer": 100
   },
+  "earlyStopping": {
+    "enabled": true,
+    "patience": 15,
+    "minDelta": 0.0005
+  },
   "learningRate": {
     "lstm": 0.006,
     "transformer": 0.004,

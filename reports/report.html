@@ -56,21 +56,21 @@ sub_metering_remainder = global_active_power * 1000 / 60
 
 <h2>3. 结果与分析</h2>
 
-<p>本次实验将每轮训练从原来的 6 epoch 改为 100 epoch。每个模型、每个预测长度均使用 5 个随机种子 [7, 11, 13, 17, 19] 独立训练，因此总训练量为 3 × 2 × 5 × 100 = 3000 epoch。评价指标为课程要求的 MSE 与 MAE，并报告 mean±std。本文未新增 RMSE_kWh / MAE_kWh 等辅助指标，以下表格均为强制指标 MSE/MAE。</p>
+<p>本次实验将每轮训练上限从原来的 6 epoch 改为 100 epoch，并启用 early stopping：验证集损失连续 15 个 epoch 未改善时停止，恢复验证集最优权重。每个模型、每个预测长度均使用 5 个随机种子 [7, 11, 13, 17, 19] 独立训练；最大训练预算为 3 × 2 × 5 × 100 = 3000 epoch，实际训练轮数由早停决定。评价指标为课程要求的 MSE 与 MAE，并报告 mean±std。本文未新增 RMSE_kWh / MAE_kWh 等辅助指标，以下表格均为强制指标 MSE/MAE。</p>
 
 <table>
 <tr><th>模型</th><th>预测长度</th><th>实验轮数</th><th>MSE mean±std</th><th>MAE mean±std</th></tr>
-<tr><td>LSTM</td><td>90天</td><td>5</td><td>222456.494 ± 12372.472</td><td>347.152 ± 10.019</td></tr>
-<tr><td>Transformer</td><td>90天</td><td>5</td><td>436743.497 ± 22274.553</td><td>519.125 ± 16.549</td></tr>
-<tr><td>CNN-Transformer</td><td>90天</td><td>5</td><td>380425.454 ± 28335.838</td><td>486.235 ± 27.701</td></tr>
-<tr><td>LSTM</td><td>365天</td><td>5</td><td>203120.752 ± 6039.480</td><td>337.840 ± 4.036</td></tr>
-<tr><td>Transformer</td><td>365天</td><td>5</td><td>479048.006 ± 27901.205</td><td>545.014 ± 17.408</td></tr>
-<tr><td>CNN-Transformer</td><td>365天</td><td>5</td><td>438312.346 ± 46387.650</td><td>518.109 ± 28.378</td></tr>
+<tr><td>LSTM</td><td>90天</td><td>5</td><td>202399.077 ± 22354.314</td><td>334.276 ± 20.623</td></tr>
+<tr><td>Transformer</td><td>90天</td><td>5</td><td>246592.438 ± 11619.270</td><td>385.895 ± 12.445</td></tr>
+<tr><td>CNN-Transformer</td><td>90天</td><td>5</td><td>238201.962 ± 13739.208</td><td>377.789 ± 14.995</td></tr>
+<tr><td>LSTM</td><td>365天</td><td>5</td><td>180207.747 ± 1525.183</td><td>312.025 ± 2.747</td></tr>
+<tr><td>Transformer</td><td>365天</td><td>5</td><td>265445.029 ± 20928.203</td><td>397.012 ± 19.410</td></tr>
+<tr><td>CNN-Transformer</td><td>365天</td><td>5</td><td>247014.603 ± 41861.487</td><td>377.584 ± 34.912</td></tr>
 </table>
 
-<p>在 90 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 222456.494，平均 MAE 为 347.152。</p>
+<p>在 90 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 202399.077，平均 MAE 为 334.276。</p>
 
-<p>在 365 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 203120.752，平均 MAE 为 337.840。</p>
+<p>在 365 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 180207.747，平均 MAE 为 312.025。</p>
 
 <p>预测曲线和指标对比如下：</p>
 

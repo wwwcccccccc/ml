@@ -4,5 +4,10 @@
   "cuda_available": true,
   "torch_cuda": "12.9",
   "device": "cuda",
-  "gpu_name": "NVIDIA A100-SXM4-40GB"
+  "gpu_name": "NVIDIA A100-SXM4-40GB",
+  "early_stopping": {
+    "enabled": true,
+    "patience": 15,
+    "minDelta": 0.0005
+  }
 }

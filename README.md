@@ -62,7 +62,7 @@ Run the original TensorFlow.js experiments:
 npm run train
 ```
 
-Run the PyTorch CUDA experiments used for the updated report. The shared config sets all three models to 100 epochs, with `input_window = 90`, horizons `[90, 365]`, seeds `[7, 11, 13, 17, 19]`, and batch size 128.
+Run the PyTorch CUDA experiments used for the updated report. The shared config sets all three models to a 100-epoch maximum, with `input_window = 90`, horizons `[90, 365]`, seeds `[7, 11, 13, 17, 19]`, batch size 128, and validation-loss early stopping with best-weight restoration.
 
 ```bash
 python -m py_src.train
@@ -105,4 +105,4 @@ npm run pipeline
 
 The original PDF mentions `train.csv` and `tes.csv`, but no such files were included in the folder. This project regenerates reproducible train/test data from the public raw sources specified in the assignment.
 
-The updated PyTorch report records Linux + NVIDIA A100 execution, 100 epochs per run, five seeds per model/horizon, and total training volume `3 × 2 × 5 × 100 = 3000` epochs. Metrics are reported as MSE/MAE mean±std on the daily `global_active_power` scale.
+The updated PyTorch report records Linux + NVIDIA A100 execution, a 100-epoch maximum per run with early stopping, five seeds per model/horizon, and maximum training budget `3 × 2 × 5 × 100 = 3000` epochs. Metrics are reported as MSE/MAE mean±std on the daily `global_active_power` scale.

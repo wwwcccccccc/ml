@@ -3,7 +3,6 @@ from __future__ import annotations
 import html
 import shutil
 import subprocess
-import textwrap
 from pathlib import Path
 from typing import Dict, List, Sequence
 
@@ -19,15 +18,58 @@ MODEL_LABELS = {
 }
 
 
-def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
-    candidates = [
-        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ]
+def load_font(candidates: Sequence[str], size: int) -> ImageFont.FreeTypeFont:
     for path in candidates:
-        if path and Path(path).exists():
+        if Path(path).exists():
             return ImageFont.truetype(path, size=size)
     return ImageFont.load_default()
+
+
+def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    return load_font(
+        [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf" if bold else "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+        ],
+        size,
+    )
+
+
+def cjk_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    return load_font(
+        [
+            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+            "/usr/share/fonts/opentype/ipaexfont-gothic/ipaexg.ttf",
+        ],
+        size,
+    )
+
+
+def char_font(char: str, size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    if ord(char) < 256 or char in "±×[]()/_.+-:=,% ":
+        return font(size, bold)
+    return cjk_font(size, bold)
+
+
+def text_width(draw: ImageDraw.ImageDraw, text: str, size: int, bold: bool = False) -> float:
+    return sum(draw.textlength(char, font=char_font(char, size, bold)) for char in text)
+
+
+def draw_text(
+    draw: ImageDraw.ImageDraw,
+    xy: tuple[int | float, int | float],
+    text: str,
+    size: int,
+    bold: bool = False,
+    fill: str = "#111827",
+) -> float:
+    x, y = xy
+    cursor = float(x)
+    for char in text:
+        selected_font = char_font(char, size, bold)
+        draw.text((cursor, y), char, fill=fill, font=selected_font)
+        cursor += draw.textlength(char, font=selected_font)
+    return cursor - float(x)
 
 
 def format_number(value: float, digits: int = 3) -> str:
@@ -122,7 +164,7 @@ Transformer 模型采用 Encoder-only 结构。输入特征先投影到 `d_model
 
 ## 3. 结果与分析
 
-本次实验将每轮训练从原来的 6 epoch 改为 {epochs} epoch。每个模型、每个预测长度均使用 5 个随机种子 `{config['seeds']}` 独立训练，因此总训练量为 `3 × 2 × 5 × {epochs} = {total_epochs}` epoch。评价指标为课程要求的 MSE 与 MAE，并报告 mean±std。本文未新增 RMSE_kWh / MAE_kWh 等辅助指标，以下表格均为强制指标 MSE/MAE。
+本次实验将每轮训练上限从原来的 6 epoch 改为 {epochs} epoch，并启用 early stopping：验证集损失连续 {config['earlyStopping']['patience']} 个 epoch 未改善时停止，恢复验证集最优权重。每个模型、每个预测长度均使用 5 个随机种子 `{config['seeds']}` 独立训练；最大训练预算为 `3 × 2 × 5 × {epochs} = {total_epochs}` epoch，实际训练轮数由早停决定。评价指标为课程要求的 MSE 与 MAE，并报告 mean±std。本文未新增 RMSE_kWh / MAE_kWh 等辅助指标，以下表格均为强制指标 MSE/MAE。
 
 {table}
 
@@ -227,7 +269,7 @@ def markdown_to_html(markdown: str) -> str:
 """
 
 
-def wrap_text(draw: ImageDraw.ImageDraw, text: str, text_font: ImageFont.FreeTypeFont, max_width: int) -> List[str]:
+def wrap_text(draw: ImageDraw.ImageDraw, text: str, size: int, bold: bool, max_width: int) -> List[str]:
     lines = []
     for paragraph in text.split("\n"):
         if not paragraph:
@@ -236,8 +278,7 @@ def wrap_text(draw: ImageDraw.ImageDraw, text: str, text_font: ImageFont.FreeTyp
         current = ""
         for char in paragraph:
             candidate = current + char
-            bbox = draw.textbbox((0, 0), candidate, font=text_font)
-            if bbox[2] - bbox[0] <= max_width or not current:
+            if text_width(draw, candidate, size, bold) <= max_width or not current:
                 current = candidate
             else:
                 lines.append(current)
@@ -251,13 +292,14 @@ def draw_paragraph(
     draw: ImageDraw.ImageDraw,
     xy: tuple[int, int],
     text: str,
-    text_font: ImageFont.FreeTypeFont,
+    size: int,
     max_width: int,
     line_height: int,
+    bold: bool = False,
 ) -> int:
     x, y = xy
-    for line in wrap_text(draw, text, text_font, max_width):
-        draw.text((x, y), line, fill="#111827", font=text_font)
+    for line in wrap_text(draw, text, size, bold, max_width):
+        draw_text(draw, (x, y), line, size, bold)
         y += line_height
     return y
 
@@ -265,16 +307,12 @@ def draw_paragraph(
 def generate_pdf(rows: Sequence[Dict[str, str]]) -> None:
     page_size = (1240, 1754)
     margin = 78
-    title_font = font(34, True)
-    heading_font = font(25, True)
-    body_font = font(20)
-    small_font = font(17)
     pages = []
 
     page1 = Image.new("RGB", page_size, "white")
     draw = ImageDraw.Draw(page1)
     y = margin
-    draw.text((margin, y), "家庭电力消耗多变量时间序列预测实验报告", fill="#111827", font=title_font)
+    draw_text(draw, (margin, y), "家庭电力消耗多变量时间序列预测实验报告", 34, True)
     y += 64
     env_info = read_json(project_path("results", "environment.json"))
     config = read_json(project_path("config", "project_config.json"))
@@ -282,33 +320,33 @@ def generate_pdf(rows: Sequence[Dict[str, str]]) -> None:
         draw,
         (margin, y),
         f"实验环境：Linux + NVIDIA A100 GPU；Python {env_info['python']}，PyTorch {env_info['pytorch']}，CUDA {env_info['torch_cuda']}，GPU {env_info['gpu_name']}。",
-        body_font,
+        20,
         page_size[0] - margin * 2,
         32,
     )
     y += 28
-    draw.text((margin, y), "实验设置", fill="#111827", font=heading_font)
+    draw_text(draw, (margin, y), "实验设置", 25, True)
     y += 42
     bullets = [
         f"输入窗口：过去 {config['inputWindow']} 天多变量时间序列。",
         f"预测长度：未来 90 天和 365 天 global_active_power。",
         "模型：LSTM、Transformer、CNN-Transformer。",
-        f"每轮训练：100 epoch；随机种子：{config['seeds']}。",
-        "总训练量：3 × 2 × 5 × 100 = 3000 epoch。",
+        f"每轮训练上限：100 epoch；早停 patience={config['earlyStopping']['patience']}；随机种子：{config['seeds']}。",
+        "最大训练预算：3 × 2 × 5 × 100 = 3000 epoch，实际轮数由 early stopping 决定。",
         "指标：MSE 与 MAE，报告 mean±std；未新增 RMSE_kWh / MAE_kWh 辅助指标。",
     ]
     for item in bullets:
-        y = draw_paragraph(draw, (margin, y), f"• {item}", body_font, page_size[0] - margin * 2, 34)
+        y = draw_paragraph(draw, (margin, y), f"- {item}", 20, page_size[0] - margin * 2, 34)
         y += 8
     y += 18
-    draw.text((margin, y), "结果表", fill="#111827", font=heading_font)
+    draw_text(draw, (margin, y), "结果表", 25, True)
     y += 44
     headers = ["模型", "长度", "runs", "MSE mean±std", "MAE mean±std"]
     widths = [260, 110, 90, 330, 330]
     x = margin
     for header, width in zip(headers, widths):
         draw.rectangle([x, y, x + width, y + 42], fill="#f3f4f6", outline="#9ca3af")
-        draw.text((x + 10, y + 10), header, fill="#111827", font=small_font)
+        draw_text(draw, (x + 10, y + 10), header, 17)
         x += width
     y += 42
     for row in rows:
@@ -322,7 +360,7 @@ def generate_pdf(rows: Sequence[Dict[str, str]]) -> None:
         ]
         for value, width in zip(values, widths):
             draw.rectangle([x, y, x + width, y + 42], outline="#d1d5db")
-            draw.text((x + 10, y + 10), value, fill="#111827", font=small_font)
+            draw_text(draw, (x + 10, y + 10), value, 17)
             x += width
         y += 42
     pages.append(page1)
@@ -334,7 +372,7 @@ def generate_pdf(rows: Sequence[Dict[str, str]]) -> None:
     ]:
         page = Image.new("RGB", page_size, "white")
         draw = ImageDraw.Draw(page)
-        draw.text((margin, margin), title, fill="#111827", font=heading_font)
+        draw_text(draw, (margin, margin), title, 25, True)
         figure = Image.open(project_path("results", "figures", image_name)).convert("RGB")
         max_w = page_size[0] - margin * 2
         max_h = page_size[1] - margin * 2 - 80

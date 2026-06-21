@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import math
 import os
 import platform
@@ -33,6 +34,9 @@ METRIC_COLUMNS = [
     "mae",
     "train_loss_final",
     "val_loss_final",
+    "best_epoch",
+    "epochs_trained",
+    "early_stopped",
     "seconds",
 ]
 
@@ -125,9 +129,21 @@ def train_one(dataset: ForecastDataset, model_name: str, seed: int, device: torc
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     loss_fn = nn.MSELoss()
     train_loader = make_loader(dataset, "train", batch_size, seed, device)
+    early_config = config.get("earlyStopping", {})
+    early_enabled = bool(early_config.get("enabled", False))
+    patience = int(early_config.get("patience", 15))
+    min_delta = float(early_config.get("minDelta", 0.0))
+    best_val_loss = math.inf
+    best_train_loss = math.inf
+    best_epoch = 0
+    best_state = None
+    epochs_without_improvement = 0
+    epochs_trained = 0
+    early_stopped = False
     start_time = time.time()
 
     for epoch in range(1, epochs + 1):
+        epochs_trained = epoch
         model.train()
         running = 0.0
         seen = 0
@@ -141,12 +157,33 @@ def train_one(dataset: ForecastDataset, model_name: str, seed: int, device: torc
             optimizer.step()
             running += float(loss.item()) * yb.numel()
             seen += yb.numel()
+        train_epoch_loss = running / max(seen, 1)
+        val_epoch_loss = evaluate_loss(model, dataset.val.x, dataset.val.y, device, batch_size)
+        if val_epoch_loss < best_val_loss - min_delta:
+            best_val_loss = val_epoch_loss
+            best_train_loss = train_epoch_loss
+            best_epoch = epoch
+            best_state = copy.deepcopy({key: value.detach().cpu() for key, value in model.state_dict().items()})
+            epochs_without_improvement = 0
+        else:
+            epochs_without_improvement += 1
         if epoch == 1 or epoch % 20 == 0 or epoch == epochs:
             print(
-                f"  epoch {epoch:03d}/{epochs}: train_loss={running / max(seen, 1):.6f}",
+                f"  epoch {epoch:03d}/{epochs}: train_loss={train_epoch_loss:.6f}, "
+                f"val_loss={val_epoch_loss:.6f}, best_epoch={best_epoch}",
                 flush=True,
             )
+        if early_enabled and epochs_without_improvement >= patience:
+            early_stopped = True
+            print(
+                f"  early stopping at epoch {epoch:03d}; restoring epoch {best_epoch} "
+                f"with val_loss={best_val_loss:.6f}",
+                flush=True,
+            )
+            break
 
+    if best_state is not None:
+        model.load_state_dict({key: value.to(device) for key, value in best_state.items()})
     train_loss = evaluate_loss(model, dataset.train.x, dataset.train.y, device, batch_size)
     val_loss = evaluate_loss(model, dataset.val.x, dataset.val.y, device, batch_size)
     pred_norm = predict_rows(model, dataset.test.x, device, batch_size)
@@ -164,6 +201,9 @@ def train_one(dataset: ForecastDataset, model_name: str, seed: int, device: torc
         "mae": metrics["mae"],
         "train_loss_final": train_loss,
         "val_loss_final": val_loss,
+        "best_epoch": best_epoch,
+        "epochs_trained": epochs_trained,
+        "early_stopped": early_stopped,
         "seconds": seconds,
     }
 
@@ -238,6 +278,7 @@ def write_environment_info(device: torch.device) -> None:
             "torch_cuda": torch.version.cuda,
             "device": str(device),
             "gpu_name": gpu_name,
+            "early_stopping": read_json(project_path("config", "project_config.json")).get("earlyStopping", {}),
         },
     )
 
