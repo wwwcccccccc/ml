@@ -365,20 +365,24 @@ def generate_pdf(rows: Sequence[Dict[str, str]]) -> None:
         y += 42
     pages.append(page1)
 
+    figure_page_size = (1754, 1240)
+    figure_margin = 70
     for title, image_name in [
         ("MSE 指标对比", "metrics_mse.png"),
         ("90 天预测曲线对比", "comparison_h90.png"),
         ("365 天预测曲线对比", "comparison_h365.png"),
     ]:
-        page = Image.new("RGB", page_size, "white")
+        page = Image.new("RGB", figure_page_size, "white")
         draw = ImageDraw.Draw(page)
-        draw_text(draw, (margin, margin), title, 25, True)
+        draw_text(draw, (figure_margin, figure_margin), title, 30, True)
         figure = Image.open(project_path("results", "figures", image_name)).convert("RGB")
-        max_w = page_size[0] - margin * 2
-        max_h = page_size[1] - margin * 2 - 80
+        max_w = figure_page_size[0] - figure_margin * 2
+        max_h = figure_page_size[1] - figure_margin * 2 - 95
         ratio = min(max_w / figure.width, max_h / figure.height)
         figure = figure.resize((int(figure.width * ratio), int(figure.height * ratio)))
-        page.paste(figure, (margin, margin + 70))
+        x = (figure_page_size[0] - figure.width) // 2
+        y = figure_margin + 80 + max(0, (max_h - figure.height) // 2)
+        page.paste(figure, (x, y))
         pages.append(page)
 
     pages[0].save(project_path("reports", "report.pdf"), save_all=True, append_images=pages[1:])
