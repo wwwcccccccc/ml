@@ -1,6 +1,8 @@
 node_modules/
 .venv/
 npm-debug.log*
+__pycache__/
+*.py[cod]
 
 # Raw data is kept locally and regenerated/downloaded from public sources.
 # It is too large for normal GitHub submission.

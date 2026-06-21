@@ -1,0 +1,303 @@
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import platform
+import random
+import time
+from typing import Dict, Iterable, List, Sequence
+
+import torch
+from torch import nn
+from torch.utils.data import DataLoader, TensorDataset
+
+from .data import (
+    ForecastDataset,
+    inverse_target_rows,
+    load_dataset,
+    project_path,
+    read_json,
+    write_csv,
+    write_json,
+)
+from .models import build_model
+
+
+MODEL_NAMES = ["lstm", "transformer", "cnn_transformer"]
+METRIC_COLUMNS = [
+    "model",
+    "horizon",
+    "seed",
+    "mse",
+    "mae",
+    "train_loss_final",
+    "val_loss_final",
+    "seconds",
+]
+
+
+def parse_int_list(value: str) -> List[int]:
+    return [int(item.strip()) for item in value.split(",") if item.strip()]
+
+
+def parse_str_list(value: str) -> List[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def set_seed(seed: int) -> None:
+    random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.benchmark = False
+
+
+def flatten(rows: Sequence[Sequence[float]]) -> List[float]:
+    return [value for row in rows for value in row]
+
+
+def mse(y_true: Sequence[float], y_pred: Sequence[float]) -> float:
+    return sum((a - b) ** 2 for a, b in zip(y_true, y_pred)) / len(y_true)
+
+
+def mae(y_true: Sequence[float], y_pred: Sequence[float]) -> float:
+    return sum(abs(a - b) for a, b in zip(y_true, y_pred)) / len(y_true)
+
+
+def mean(values: Sequence[float]) -> float:
+    return sum(values) / len(values) if values else 0.0
+
+
+def std(values: Sequence[float]) -> float:
+    if len(values) <= 1:
+        return 0.0
+    avg = mean(values)
+    return math.sqrt(sum((value - avg) ** 2 for value in values) / (len(values) - 1))
+
+
+def make_loader(dataset: ForecastDataset, split: str, batch_size: int, seed: int, device: torch.device) -> DataLoader:
+    data = getattr(dataset, split)
+    tensor_dataset = TensorDataset(data.x, data.y)
+    generator = torch.Generator()
+    generator.manual_seed(seed)
+    return DataLoader(
+        tensor_dataset,
+        batch_size=batch_size,
+        shuffle=(split == "train"),
+        generator=generator,
+        pin_memory=(device.type == "cuda"),
+    )
+
+
+def evaluate_loss(model: nn.Module, x: torch.Tensor, y: torch.Tensor, device: torch.device, batch_size: int) -> float:
+    model.eval()
+    loss_fn = nn.MSELoss(reduction="sum")
+    total = 0.0
+    count = 0
+    with torch.no_grad():
+        for start in range(0, x.shape[0], batch_size):
+            xb = x[start : start + batch_size].to(device, non_blocking=True)
+            yb = y[start : start + batch_size].to(device, non_blocking=True)
+            pred = model(xb)
+            total += float(loss_fn(pred, yb).item())
+            count += yb.numel()
+    return total / count
+
+
+def predict_rows(model: nn.Module, x: torch.Tensor, device: torch.device, batch_size: int) -> List[List[float]]:
+    model.eval()
+    rows: List[List[float]] = []
+    with torch.no_grad():
+        for start in range(0, x.shape[0], batch_size):
+            xb = x[start : start + batch_size].to(device, non_blocking=True)
+            pred = model(xb).detach().cpu().tolist()
+            rows.extend(pred)
+    return rows
+
+
+def train_one(dataset: ForecastDataset, model_name: str, seed: int, device: torch.device) -> Dict[str, object]:
+    set_seed(seed)
+    config = dataset.config
+    batch_size = int(config["batchSize"])
+    epochs = int(config["epochs"][model_name])
+    learning_rate = float(config["learningRate"][model_name])
+    model = build_model(model_name, config, dataset.feature_count, dataset.horizon).to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
+    loss_fn = nn.MSELoss()
+    train_loader = make_loader(dataset, "train", batch_size, seed, device)
+    start_time = time.time()
+
+    for epoch in range(1, epochs + 1):
+        model.train()
+        running = 0.0
+        seen = 0
+        for xb_cpu, yb_cpu in train_loader:
+            xb = xb_cpu.to(device, non_blocking=True)
+            yb = yb_cpu.to(device, non_blocking=True)
+            optimizer.zero_grad(set_to_none=True)
+            pred = model(xb)
+            loss = loss_fn(pred, yb)
+            loss.backward()
+            optimizer.step()
+            running += float(loss.item()) * yb.numel()
+            seen += yb.numel()
+        if epoch == 1 or epoch % 20 == 0 or epoch == epochs:
+            print(
+                f"  epoch {epoch:03d}/{epochs}: train_loss={running / max(seen, 1):.6f}",
+                flush=True,
+            )
+
+    train_loss = evaluate_loss(model, dataset.train.x, dataset.train.y, device, batch_size)
+    val_loss = evaluate_loss(model, dataset.val.x, dataset.val.y, device, batch_size)
+    pred_norm = predict_rows(model, dataset.test.x, device, batch_size)
+    pred_raw = inverse_target_rows(pred_norm, dataset.scaler)
+    true_flat = flatten(dataset.test.y_raw)
+    pred_flat = flatten(pred_raw)
+    metrics = {"mse": mse(true_flat, pred_flat), "mae": mae(true_flat, pred_flat)}
+    seconds = time.time() - start_time
+    save_representative_prediction(dataset, model_name, seed, pred_raw)
+    return {
+        "model": model_name,
+        "horizon": dataset.horizon,
+        "seed": seed,
+        "mse": metrics["mse"],
+        "mae": metrics["mae"],
+        "train_loss_final": train_loss,
+        "val_loss_final": val_loss,
+        "seconds": seconds,
+    }
+
+
+def save_representative_prediction(
+    dataset: ForecastDataset,
+    model_name: str,
+    seed: int,
+    pred_raw: Sequence[Sequence[float]],
+) -> None:
+    first_seed = int(dataset.config["seeds"][0])
+    if seed != first_seed:
+        return
+    sample_index = math.floor(len(dataset.test.samples) * 0.65)
+    write_json(
+        project_path("results", "predictions", f"{model_name}_h{dataset.horizon}_seed{seed}.json"),
+        {
+            "model": model_name,
+            "horizon": dataset.horizon,
+            "seed": seed,
+            "sample": dataset.test.samples[sample_index],
+            "dates": dataset.test.target_dates[sample_index],
+            "groundTruth": dataset.test.y_raw[sample_index],
+            "prediction": list(pred_raw[sample_index]),
+        },
+    )
+
+
+def aggregate_metrics(rows: Iterable[Dict[str, object]]) -> List[Dict[str, object]]:
+    groups: Dict[str, List[Dict[str, object]]] = {}
+    for row in rows:
+        key = f"{row['model']}|{row['horizon']}"
+        groups.setdefault(key, []).append(row)
+    summary = []
+    for key, group_rows in groups.items():
+        model, horizon = key.split("|")
+        mses = [float(row["mse"]) for row in group_rows]
+        maes = [float(row["mae"]) for row in group_rows]
+        summary.append(
+            {
+                "model": model,
+                "horizon": int(horizon),
+                "runs": len(group_rows),
+                "mse_mean": mean(mses),
+                "mse_std": std(mses),
+                "mae_mean": mean(maes),
+                "mae_std": std(maes),
+            }
+        )
+    return summary
+
+
+def save_metrics(rows: Sequence[Dict[str, object]]) -> None:
+    write_csv(project_path("results", "metrics_runs.csv"), rows, METRIC_COLUMNS)
+    summary = aggregate_metrics(rows)
+    write_csv(
+        project_path("results", "metrics_summary.csv"),
+        summary,
+        ["model", "horizon", "runs", "mse_mean", "mse_std", "mae_mean", "mae_std"],
+    )
+    write_json(project_path("results", "metrics_summary.json"), summary)
+
+
+def write_environment_info(device: torch.device) -> None:
+    gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
+    write_json(
+        project_path("results", "environment.json"),
+        {
+            "python": platform.python_version(),
+            "pytorch": torch.__version__,
+            "cuda_available": torch.cuda.is_available(),
+            "torch_cuda": torch.version.cuda,
+            "device": str(device),
+            "gpu_name": gpu_name,
+        },
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run PyTorch forecasting experiments.")
+    parser.add_argument("--models", default=os.environ.get("ONLY_MODEL", ",".join(MODEL_NAMES)))
+    parser.add_argument("--horizons", default=os.environ.get("ONLY_HORIZON", ""))
+    parser.add_argument("--seeds", default=os.environ.get("ONLY_SEED", ""))
+    parser.add_argument("--allow-cpu", action="store_true")
+    args = parser.parse_args()
+
+    config = read_json(project_path("config", "project_config.json"))
+    if os.environ.get("SMOKE_TEST") == "1":
+        config["epochs"]["lstm"] = 1
+        config["epochs"]["transformer"] = 1
+        config["epochs"]["cnn_transformer"] = 1
+        config["seeds"] = [int(config["seeds"][0])]
+
+    model_names = [model for model in parse_str_list(args.models) if model in MODEL_NAMES]
+    horizons = parse_int_list(args.horizons) if args.horizons else [int(value) for value in config["horizons"]]
+    seeds = parse_int_list(args.seeds) if args.seeds else [int(value) for value in config["seeds"]]
+    if not torch.cuda.is_available() and not args.allow_cpu:
+        raise RuntimeError("CUDA is not available. Re-run with GPU access or pass --allow-cpu for debugging only.")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if device.type == "cuda":
+        torch.set_float32_matmul_precision("high")
+    write_environment_info(device)
+    print(
+        f"Using Python {platform.python_version()}, PyTorch {torch.__version__}, "
+        f"CUDA {torch.version.cuda}, device={torch.cuda.get_device_name(0) if device.type == 'cuda' else 'CPU'}",
+        flush=True,
+    )
+
+    metric_rows: List[Dict[str, object]] = []
+    for horizon in horizons:
+        dataset = load_dataset(horizon)
+        dataset.config["batchSize"] = int(config["batchSize"])
+        dataset.config["epochs"] = dict(config["epochs"])
+        dataset.config["seeds"] = list(config["seeds"])
+        print(
+            f"Dataset h={horizon}: train={dataset.train.x.shape[0]}, val={dataset.val.x.shape[0]}, "
+            f"test={dataset.test.x.shape[0]}, features={dataset.feature_count}",
+            flush=True,
+        )
+        for model_name in model_names:
+            for seed in seeds:
+                print(f"Training {model_name} horizon={horizon} seed={seed}...", flush=True)
+                row = train_one(dataset, model_name, seed, device)
+                metric_rows.append(row)
+                save_metrics(metric_rows)
+                print(
+                    f"Done {model_name} h={horizon} seed={seed}: "
+                    f"MSE={float(row['mse']):.3f}, MAE={float(row['mae']):.3f}, "
+                    f"{float(row['seconds']):.1f}s",
+                    flush=True,
+                )
+    save_metrics(metric_rows)
+    print("Wrote results/metrics_runs.csv, results/metrics_summary.csv, and results/metrics_summary.json", flush=True)
+
+
+if __name__ == "__main__":
+    main()

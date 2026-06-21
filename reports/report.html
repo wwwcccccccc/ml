@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <title>家庭电力消耗预测实验报告</title>
   <style>
-    body { font-family: "Microsoft YaHei", Arial, sans-serif; line-height: 1.65; max-width: 980px; margin: 36px auto; color: #111827; }
+    body { font-family: "Microsoft YaHei", "Noto Sans CJK SC", Arial, sans-serif; line-height: 1.65; max-width: 980px; margin: 36px auto; color: #111827; }
     h1, h2, h3 { line-height: 1.25; }
     table { border-collapse: collapse; width: 100%; margin: 16px 0 22px; }
     th, td { border: 1px solid #d1d5db; padding: 8px 10px; text-align: left; }
     th { background: #f3f4f6; }
-    code { background: #f3f4f6; padding: 1px 4px; border-radius: 3px; }
-    pre { background: #f9fafb; border: 1px solid #e5e7eb; padding: 12px; overflow-x: auto; }
+    code, pre { background: #f9fafb; }
+    pre { border: 1px solid #e5e7eb; padding: 12px; overflow-x: auto; }
     img { max-width: 100%; border: 1px solid #e5e7eb; }
-    figure { margin: 22px 0; }
+    figure { margin: 22px 0; page-break-inside: avoid; }
     figcaption { color: #4b5563; font-size: 14px; margin-top: 6px; }
   </style>
 </head>
@@ -23,74 +23,68 @@
 
 <h2>1. 问题介绍</h2>
 
-<p>随着智能家居与物联网技术的发展，家庭电力消耗预测可以帮助用户理解用电行为、提前发现异常用电，并为电网负荷调度提供参考。本项目使用 UCI Machine Learning Repository 的 Individual Household Electric Power Consumption 数据集，对法国一户家庭的分钟级用电记录进行建模，并融合 Météo-France 的月度气象数据，完成多变量时间序列预测任务。</p>
+<p>本项目使用 UCI Machine Learning Repository 的 Individual Household Electric Power Consumption 数据集，并融合 Météo-France 月度天气数据，对法国一户家庭的日级总有功功率进行多变量时间序列预测。预测目标为未来每日 global_active_power 曲线。按照课程要求，输入为过去 90 天的多变量序列，分别预测未来 90 天和 365 天；两个预测长度分别训练，参数不共用。</p>
 
-<p>预测目标为未来每日总有功功率 <code>global_active_power</code>。按照课程要求，模型输入为过去 90 天的多变量时间序列，分别预测未来 90 天和 365 天的总有功功率曲线。两个预测长度分别训练，模型参数不共用。</p>
+<p>本次重跑采用 Linux + NVIDIA A100 GPU + Python/PyTorch 环境。环境记录为：Python 3.10.12，PyTorch 2.8.0+cu129，CUDA 12.9，GPU NVIDIA A100-SXM4-40GB。</p>
 
 <h2>2. 模型</h2>
 
 <h3>2.1 数据预处理</h3>
 
-<p>原始电力数据粒度为 1 分钟，时间范围为 2006-12-16 至 2010-11-26。预处理时将分钟级数据聚合为日级数据，其中 <code>global_active_power</code>、<code>global_reactive_power</code>、<code>sub_metering_1</code>、<code>sub_metering_2</code>、<code>sub_metering_3</code> 按天求和，<code>voltage</code> 与 <code>global_intensity</code> 按天求均值，并按公式</p>
+<p>原始电力数据粒度为 1 分钟，时间范围为 2006-12-16 至 2010-11-26。预处理时将分钟级数据聚合为日级数据：global_active_power、global_reactive_power、sub_metering_1、sub_metering_2、sub_metering_3 按天求和，voltage 与 global_intensity 按天求均值，并构造：</p>
 
 <pre><code>
 sub_metering_remainder = global_active_power * 1000 / 60
-
                          - sub_metering_1 - sub_metering_2 - sub_metering_3
-
 </code></pre>
 
-<p>构造剩余分表能耗。气象数据选用 PARIS-MONTSOURIS 站，提取 <code>RR</code>、<code>NBJRR1</code>、<code>NBJRR5</code>、<code>NBJRR10</code>、<code>NBJBROU</code>，其中 <code>RR</code> 按说明除以 10。月度气象变量扩展到对应月份的每日样本，同时加入月份、星期、年内日和周末等周期性特征。</p>
+<p>天气数据选用 PARIS-MONTSOURIS 站，提取 RR、NBJRR1、NBJRR5、NBJRR10、NBJBROU。其中 RR 按作业说明除以 10。月度气象变量扩展到对应月份的每日样本，同时加入月份、星期、年内日和周末等周期性特征。</p>
 
-<p>缺失的分钟级记录不参与当日数值聚合；日级特征若仍存在缺失，则采用前向填充与后向填充。归一化器只使用训练样本拟合，测试集仅使用训练阶段得到的均值和标准差变换，避免数据泄漏。</p>
+<p>样本构造沿用原项目：input_window = 90，horizons = [90, 365]，按时间顺序划分 train/test，并从训练样本尾部切出验证集。归一化器只使用训练样本拟合，验证集和测试集只应用训练阶段得到的均值与标准差，避免测试集泄漏。</p>
 
 <h3>2.2 LSTM</h3>
 
-<p>LSTM 模型用于建模序列中的短期与中期动态。输入形状为 <code>90 × 20</code>，经过单层 LSTM 编码后接全连接层，直接输出未来 90 天或 365 天的预测向量。该模型作为循环神经网络基线，重点考察门控记忆机制对用电序列的拟合能力。</p>
+<p>LSTM 模型使用单层 LSTM 编码 90 × 20 的输入序列，再通过线性层直接输出未来 90 天或 365 天预测向量。该模型作为循环神经网络基线，考察门控记忆机制对用电序列的拟合能力。</p>
 
 <h3>2.3 Transformer</h3>
 
-<p>Transformer 模型采用 Encoder-only 结构。首先将每日多变量输入投影到 <code>d_model=16</code> 的隐藏空间，并加入正余弦位置编码；随后通过自注意力层学习不同日期之间的依赖关系，再经前馈网络和线性输出层得到多步预测结果。该模型不依赖循环结构，适合捕捉较远日期之间的相关性。</p>
+<p>Transformer 模型采用 Encoder-only 结构。输入特征先投影到 d_model=16 的隐藏空间并加入正余弦位置编码，然后通过单层自注意力 Encoder 和前馈网络建模日期之间的依赖，最后展平并用线性层输出多步预测。</p>
 
 <h3>2.4 CNN-Transformer 改进模型</h3>
 
-<p>开放题采用 CNN-Transformer。该结构在 Transformer 前加入一维卷积层，先提取局部时间模式，例如连续几天的用电波动、周内周期和短期异常，再交给 Transformer 建模长期依赖。相比直接 Transformer，卷积前端为注意力模块提供更平滑、更局部化的表示，因此理论上更适合兼顾短期局部变化与长期趋势。</p>
+<p>开放题采用 CNN-Transformer：在 Transformer Encoder 前加入一维卷积层，先提取连续几天的局部用电波动和周期模式，再交给注意力模块建模较长距离依赖。该结构为长期预测引入局部平滑和局部模式提取的归纳偏置。</p>
 
 <h2>3. 结果与分析</h2>
 
-<p>实验对每种模型、每个预测长度均进行 5 轮随机种子实验，评价指标为 MSE 与 MAE，并报告均值和标准差。</p>
+<p>本次实验将每轮训练从原来的 6 epoch 改为 100 epoch。每个模型、每个预测长度均使用 5 个随机种子 [7, 11, 13, 17, 19] 独立训练，因此总训练量为 3 × 2 × 5 × 100 = 3000 epoch。评价指标为课程要求的 MSE 与 MAE，并报告 mean±std。本文未新增 RMSE_kWh / MAE_kWh 等辅助指标，以下表格均为强制指标 MSE/MAE。</p>
 
 <table>
 <tr><th>模型</th><th>预测长度</th><th>实验轮数</th><th>MSE mean±std</th><th>MAE mean±std</th></tr>
-<tr><td>CNN-Transformer</td><td>90天</td><td>5</td><td>229328.883 ± 9655.759</td><td>364.841 ± 8.955</td></tr>
-<tr><td>LSTM</td><td>90天</td><td>5</td><td>179487.337 ± 1227.461</td><td>309.960 ± 1.904</td></tr>
-<tr><td>Transformer</td><td>90天</td><td>5</td><td>271737.459 ± 24446.181</td><td>405.182 ± 18.785</td></tr>
-<tr><td>CNN-Transformer</td><td>365天</td><td>5</td><td>236564.844 ± 19287.693</td><td>371.636 ± 16.872</td></tr>
-<tr><td>LSTM</td><td>365天</td><td>5</td><td>181721.250 ± 4495.815</td><td>313.395 ± 4.961</td></tr>
-<tr><td>Transformer</td><td>365天</td><td>5</td><td>266460.527 ± 29949.745</td><td>397.229 ± 27.807</td></tr>
+<tr><td>LSTM</td><td>90天</td><td>5</td><td>222456.494 ± 12372.472</td><td>347.152 ± 10.019</td></tr>
+<tr><td>Transformer</td><td>90天</td><td>5</td><td>436743.497 ± 22274.553</td><td>519.125 ± 16.549</td></tr>
+<tr><td>CNN-Transformer</td><td>90天</td><td>5</td><td>380425.454 ± 28335.838</td><td>486.235 ± 27.701</td></tr>
+<tr><td>LSTM</td><td>365天</td><td>5</td><td>203120.752 ± 6039.480</td><td>337.840 ± 4.036</td></tr>
+<tr><td>Transformer</td><td>365天</td><td>5</td><td>479048.006 ± 27901.205</td><td>545.014 ± 17.408</td></tr>
+<tr><td>CNN-Transformer</td><td>365天</td><td>5</td><td>438312.346 ± 46387.650</td><td>518.109 ± 28.378</td></tr>
 </table>
 
-<p>在 90 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 179487.337，平均 MAE 为 309.960。</p>
+<p>在 90 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 222456.494，平均 MAE 为 347.152。</p>
 
-<p>在 365 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 181721.250，平均 MAE 为 313.395。</p>
+<p>在 365 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 203120.752，平均 MAE 为 337.840。</p>
 
-<p>预测曲线对比如下：</p>
+<p>预测曲线和指标对比如下：</p>
 
-<figure><img src="../results/figures/comparison_h90.svg" alt="90天预测对比"><figcaption>90天预测对比</figcaption></figure>
+<figure><img src="figures/comparison_h90.png" alt="90天预测对比"><figcaption>90天预测对比</figcaption></figure>
 
-<figure><img src="../results/figures/comparison_h365.svg" alt="365天预测对比"><figcaption>365天预测对比</figcaption></figure>
+<figure><img src="figures/comparison_h365.png" alt="365天预测对比"><figcaption>365天预测对比</figcaption></figure>
 
-<figure><img src="../results/figures/metrics_mse.svg" alt="MSE指标对比"><figcaption>MSE指标对比</figcaption></figure>
+<figure><img src="figures/metrics_mse.png" alt="MSE指标对比"><figcaption>MSE指标对比</figcaption></figure>
 
-<p>从结果可以观察到，90 天预测的误差通常低于 365 天预测，因为长期预测需要模型在更长时间内维持趋势和周期，误差会随预测步长累积。LSTM 依赖压缩后的隐状态表示，对于长期输出容易出现趋势变平；Transformer 能直接建模输入窗口内部任意日期之间的关系，但在小数据场景中对初始化和训练稳定性较敏感；CNN-Transformer 通过卷积提取局部模式，在长期预测中通常更容易获得平滑且具有周期性的输出。</p>
+<p>从结果可以观察到，长期预测通常更难维持日级波动与季节趋势，因此 365 天任务对模型稳定性要求更高。LSTM 将历史窗口压缩为隐状态，输出通常更平滑；Transformer 可直接建模输入窗口内任意日期关系，但在小样本日级数据上对初始化更敏感；CNN-Transformer 通过卷积前端提取局部模式，在结构上更适合同时处理局部连续性和较长依赖。</p>
 
 <h2>4. 讨论</h2>
 
-<p>本实验的难点主要来自三个方面。第一，原始数据是分钟级记录，需要先转换为日级序列，聚合方式会直接影响目标尺度和指标大小。第二，数据量在深度学习角度并不大，日级样本只有 1442 天，因此复杂模型存在过拟合或训练不稳定风险。第三，天气变量为月度数据，虽然可以补充季节性信息，但其日内变化信息有限，对每日预测的帮助可能弱于更高频的气象数据。</p>
-
-<p>改进模型的主要价值在于结构设计：卷积层承担局部模式提取，Transformer 负责长距离依赖建模。这种组合符合家庭用电序列既有局部连续性、又有季节和行为周期的特点。即使性能不一定在所有指标上最优，该模型也提供了比单一 LSTM 或单一 Transformer 更明确的归纳偏置。</p>
-
-<p>后续可以继续改进的方向包括：加入节假日特征、使用更细粒度天气数据、尝试多尺度输入窗口、引入早停机制和学习率调度，以及使用 Informer、Autoformer 等专门面向长序列预测的结构。</p>
+<p>本实验主要难点包括：分钟级缺失值和日级聚合会影响指标尺度；日级样本总量为 1442 天，深度模型容易出现过拟合或训练不稳定；天气数据为月度频率，对每日用电变化的解释能力有限。后续可以加入节假日特征、更高频天气变量、学习率调度、多尺度窗口，或尝试 Informer、Autoformer 等长序列预测结构。</p>
 
 <h2>参考文献</h2>
 
@@ -103,6 +97,5 @@ sub_metering_remainder = global_active_power * 1000 / 60
 <p>[4] Vaswani, A., et al. Attention Is All You Need. NeurIPS, 2017.</p>
 
 <p>[5] Bai, S., Kolter, J. Z., &amp; Koltun, V. An Empirical Evaluation of Generic Convolutional and Recurrent Networks for Sequence Modeling. arXiv, 2018.</p>
-
 </body>
 </html>

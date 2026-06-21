@@ -1,0 +1,374 @@
+from __future__ import annotations
+
+import html
+import shutil
+import subprocess
+import textwrap
+from pathlib import Path
+from typing import Dict, List, Sequence
+
+from PIL import Image, ImageDraw, ImageFont
+
+from .data import project_path, read_csv, read_json
+
+
+MODEL_LABELS = {
+    "lstm": "LSTM",
+    "transformer": "Transformer",
+    "cnn_transformer": "CNN-Transformer",
+}
+
+
+def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    candidates = [
+        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    for path in candidates:
+        if path and Path(path).exists():
+            return ImageFont.truetype(path, size=size)
+    return ImageFont.load_default()
+
+
+def format_number(value: float, digits: int = 3) -> str:
+    return f"{value:.{digits}f}"
+
+
+def ordered_summary_rows() -> List[Dict[str, str]]:
+    rows = read_csv(project_path("results", "metrics_summary.csv"))
+    order = {"lstm": 0, "transformer": 1, "cnn_transformer": 2}
+    return sorted(rows, key=lambda row: (int(row["horizon"]), order[str(row["model"])]))
+
+
+def metric_table_markdown(rows: Sequence[Dict[str, str]]) -> str:
+    lines = [
+        "| 模型 | 预测长度 | 实验轮数 | MSE mean±std | MAE mean±std |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for row in rows:
+        lines.append(
+            f"| {MODEL_LABELS[row['model']]} | {row['horizon']}天 | {row['runs']} | "
+            f"{format_number(float(row['mse_mean']))} ± {format_number(float(row['mse_std']))} | "
+            f"{format_number(float(row['mae_mean']))} ± {format_number(float(row['mae_std']))} |"
+        )
+    return "\n".join(lines)
+
+
+def best_by_horizon(rows: Sequence[Dict[str, str]]) -> List[Dict[str, str]]:
+    best_rows = []
+    for horizon in sorted({int(row["horizon"]) for row in rows}):
+        subset = [row for row in rows if int(row["horizon"]) == horizon]
+        best_rows.append(min(subset, key=lambda row: float(row["mse_mean"])))
+    return best_rows
+
+
+def copy_report_figures() -> None:
+    figures_dir = project_path("reports", "figures")
+    figures_dir.mkdir(parents=True, exist_ok=True)
+    for name in ["comparison_h90.png", "comparison_h365.png", "metrics_mse.png"]:
+        shutil.copy2(project_path("results", "figures", name), figures_dir / name)
+
+
+def generate_markdown() -> str:
+    config = read_json(project_path("config", "project_config.json"))
+    preprocess = read_json(project_path("data", "processed", "preprocess_summary.json"))
+    env_info = read_json(project_path("results", "environment.json"))
+    rows = ordered_summary_rows()
+    table = metric_table_markdown(rows)
+    epochs = int(config["epochs"]["lstm"])
+    total_epochs = len(config["horizons"]) * len(config["seeds"]) * 3 * epochs
+    best_notes = "\n\n".join(
+        f"在 {row['horizon']} 天预测任务中，按平均 MSE 计算表现最好的方法为 {MODEL_LABELS[row['model']]}，"
+        f"平均 MSE 为 {format_number(float(row['mse_mean']))}，平均 MAE 为 {format_number(float(row['mae_mean']))}。"
+        for row in best_by_horizon(rows)
+    )
+
+    return f"""# 家庭电力消耗多变量时间序列预测实验报告
+
+> 学生姓名、学号、贡献说明请在提交前填写。本文实验代码与数据处理流程均由脚本自动复现；报告文字使用 AI 辅助整理，并保留必要参考文献。
+
+## 1. 问题介绍
+
+本项目使用 UCI Machine Learning Repository 的 Individual Household Electric Power Consumption 数据集，并融合 Météo-France 月度天气数据，对法国一户家庭的日级总有功功率进行多变量时间序列预测。预测目标为未来每日 `global_active_power` 曲线。按照课程要求，输入为过去 {config['inputWindow']} 天的多变量序列，分别预测未来 90 天和 365 天；两个预测长度分别训练，参数不共用。
+
+本次重跑采用 Linux + NVIDIA A100 GPU + Python/PyTorch 环境。环境记录为：Python {env_info['python']}，PyTorch {env_info['pytorch']}，CUDA {env_info['torch_cuda']}，GPU {env_info['gpu_name']}。
+
+## 2. 模型
+
+### 2.1 数据预处理
+
+原始电力数据粒度为 1 分钟，时间范围为 {preprocess['dateStart']} 至 {preprocess['dateEnd']}。预处理时将分钟级数据聚合为日级数据：`global_active_power`、`global_reactive_power`、`sub_metering_1`、`sub_metering_2`、`sub_metering_3` 按天求和，`voltage` 与 `global_intensity` 按天求均值，并构造：
+
+```text
+sub_metering_remainder = global_active_power * 1000 / 60
+                         - sub_metering_1 - sub_metering_2 - sub_metering_3
+```
+
+天气数据选用 {config['weatherStation']['name']} 站，提取 `RR`、`NBJRR1`、`NBJRR5`、`NBJRR10`、`NBJBROU`。其中 `RR` 按作业说明除以 10。月度气象变量扩展到对应月份的每日样本，同时加入月份、星期、年内日和周末等周期性特征。
+
+样本构造沿用原项目：`input_window = {config['inputWindow']}`，`horizons = {config['horizons']}`，按时间顺序划分 train/test，并从训练样本尾部切出验证集。归一化器只使用训练样本拟合，验证集和测试集只应用训练阶段得到的均值与标准差，避免测试集泄漏。
+
+### 2.2 LSTM
+
+LSTM 模型使用单层 LSTM 编码 `90 × {len(config['featureColumns'])}` 的输入序列，再通过线性层直接输出未来 90 天或 365 天预测向量。该模型作为循环神经网络基线，考察门控记忆机制对用电序列的拟合能力。
+
+### 2.3 Transformer
+
+Transformer 模型采用 Encoder-only 结构。输入特征先投影到 `d_model={config['modelSize']['dModel']}` 的隐藏空间并加入正余弦位置编码，然后通过单层自注意力 Encoder 和前馈网络建模日期之间的依赖，最后展平并用线性层输出多步预测。
+
+### 2.4 CNN-Transformer 改进模型
+
+开放题采用 CNN-Transformer：在 Transformer Encoder 前加入一维卷积层，先提取连续几天的局部用电波动和周期模式，再交给注意力模块建模较长距离依赖。该结构为长期预测引入局部平滑和局部模式提取的归纳偏置。
+
+## 3. 结果与分析
+
+本次实验将每轮训练从原来的 6 epoch 改为 {epochs} epoch。每个模型、每个预测长度均使用 5 个随机种子 `{config['seeds']}` 独立训练，因此总训练量为 `3 × 2 × 5 × {epochs} = {total_epochs}` epoch。评价指标为课程要求的 MSE 与 MAE，并报告 mean±std。本文未新增 RMSE_kWh / MAE_kWh 等辅助指标，以下表格均为强制指标 MSE/MAE。
+
+{table}
+
+{best_notes}
+
+预测曲线和指标对比如下：
+
+![90天预测对比](figures/comparison_h90.png)
+
+![365天预测对比](figures/comparison_h365.png)
+
+![MSE指标对比](figures/metrics_mse.png)
+
+从结果可以观察到，长期预测通常更难维持日级波动与季节趋势，因此 365 天任务对模型稳定性要求更高。LSTM 将历史窗口压缩为隐状态，输出通常更平滑；Transformer 可直接建模输入窗口内任意日期关系，但在小样本日级数据上对初始化更敏感；CNN-Transformer 通过卷积前端提取局部模式，在结构上更适合同时处理局部连续性和较长依赖。
+
+## 4. 讨论
+
+本实验主要难点包括：分钟级缺失值和日级聚合会影响指标尺度；日级样本总量为 {preprocess['dailyRows']} 天，深度模型容易出现过拟合或训练不稳定；天气数据为月度频率，对每日用电变化的解释能力有限。后续可以加入节假日特征、更高频天气变量、学习率调度、多尺度窗口，或尝试 Informer、Autoformer 等长序列预测结构。
+
+## 参考文献
+
+[1] UCI Machine Learning Repository. Individual Household Electric Power Consumption. https://archive.ics.uci.edu/dataset/235/individual+household+electric+power+consumption
+
+[2] Météo-France / data.gouv.fr. Données climatologiques de base mensuelles. https://www.data.gouv.fr/datasets/donnees-climatologiques-de-base-mensuelles
+
+[3] Hochreiter, S., & Schmidhuber, J. Long Short-Term Memory. Neural Computation, 1997.
+
+[4] Vaswani, A., et al. Attention Is All You Need. NeurIPS, 2017.
+
+[5] Bai, S., Kolter, J. Z., & Koltun, V. An Empirical Evaluation of Generic Convolutional and Recurrent Networks for Sequence Modeling. arXiv, 2018.
+"""
+
+
+def markdown_to_html(markdown: str) -> str:
+    lines = markdown.splitlines()
+    output = []
+    in_code = False
+    in_table = False
+    table_row = 0
+    for line in lines:
+        if line.startswith("```"):
+            output.append("<pre><code>" if not in_code else "</code></pre>")
+            in_code = not in_code
+            continue
+        if in_code:
+            output.append(html.escape(line))
+            continue
+        if line.startswith("|"):
+            cells = [cell.strip() for cell in line.split("|")[1:-1]]
+            if all(set(cell) <= {"-", ":"} for cell in cells):
+                continue
+            if not in_table:
+                output.append("<table>")
+                in_table = True
+                table_row = 0
+            tag = "th" if table_row == 0 else "td"
+            output.append("<tr>" + "".join(f"<{tag}>{html.escape(cell)}</{tag}>" for cell in cells) + "</tr>")
+            table_row += 1
+            continue
+        if in_table:
+            output.append("</table>")
+            in_table = False
+        if line.startswith("# "):
+            output.append(f"<h1>{html.escape(line[2:])}</h1>")
+        elif line.startswith("## "):
+            output.append(f"<h2>{html.escape(line[3:])}</h2>")
+        elif line.startswith("### "):
+            output.append(f"<h3>{html.escape(line[4:])}</h3>")
+        elif line.startswith("!["):
+            alt, src = line[2:].split("](", 1)
+            output.append(f'<figure><img src="{html.escape(src[:-1])}" alt="{html.escape(alt)}"><figcaption>{html.escape(alt)}</figcaption></figure>')
+        elif line.strip():
+            escaped = html.escape(line)
+            escaped = escaped.replace("`", "")
+            output.append(f"<p>{escaped}</p>")
+        else:
+            output.append("")
+    if in_table:
+        output.append("</table>")
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>家庭电力消耗预测实验报告</title>
+  <style>
+    body {{ font-family: "Microsoft YaHei", "Noto Sans CJK SC", Arial, sans-serif; line-height: 1.65; max-width: 980px; margin: 36px auto; color: #111827; }}
+    h1, h2, h3 {{ line-height: 1.25; }}
+    table {{ border-collapse: collapse; width: 100%; margin: 16px 0 22px; }}
+    th, td {{ border: 1px solid #d1d5db; padding: 8px 10px; text-align: left; }}
+    th {{ background: #f3f4f6; }}
+    code, pre {{ background: #f9fafb; }}
+    pre {{ border: 1px solid #e5e7eb; padding: 12px; overflow-x: auto; }}
+    img {{ max-width: 100%; border: 1px solid #e5e7eb; }}
+    figure {{ margin: 22px 0; page-break-inside: avoid; }}
+    figcaption {{ color: #4b5563; font-size: 14px; margin-top: 6px; }}
+  </style>
+</head>
+<body>
+{chr(10).join(output)}
+</body>
+</html>
+"""
+
+
+def wrap_text(draw: ImageDraw.ImageDraw, text: str, text_font: ImageFont.FreeTypeFont, max_width: int) -> List[str]:
+    lines = []
+    for paragraph in text.split("\n"):
+        if not paragraph:
+            lines.append("")
+            continue
+        current = ""
+        for char in paragraph:
+            candidate = current + char
+            bbox = draw.textbbox((0, 0), candidate, font=text_font)
+            if bbox[2] - bbox[0] <= max_width or not current:
+                current = candidate
+            else:
+                lines.append(current)
+                current = char
+        if current:
+            lines.append(current)
+    return lines
+
+
+def draw_paragraph(
+    draw: ImageDraw.ImageDraw,
+    xy: tuple[int, int],
+    text: str,
+    text_font: ImageFont.FreeTypeFont,
+    max_width: int,
+    line_height: int,
+) -> int:
+    x, y = xy
+    for line in wrap_text(draw, text, text_font, max_width):
+        draw.text((x, y), line, fill="#111827", font=text_font)
+        y += line_height
+    return y
+
+
+def generate_pdf(rows: Sequence[Dict[str, str]]) -> None:
+    page_size = (1240, 1754)
+    margin = 78
+    title_font = font(34, True)
+    heading_font = font(25, True)
+    body_font = font(20)
+    small_font = font(17)
+    pages = []
+
+    page1 = Image.new("RGB", page_size, "white")
+    draw = ImageDraw.Draw(page1)
+    y = margin
+    draw.text((margin, y), "家庭电力消耗多变量时间序列预测实验报告", fill="#111827", font=title_font)
+    y += 64
+    env_info = read_json(project_path("results", "environment.json"))
+    config = read_json(project_path("config", "project_config.json"))
+    y = draw_paragraph(
+        draw,
+        (margin, y),
+        f"实验环境：Linux + NVIDIA A100 GPU；Python {env_info['python']}，PyTorch {env_info['pytorch']}，CUDA {env_info['torch_cuda']}，GPU {env_info['gpu_name']}。",
+        body_font,
+        page_size[0] - margin * 2,
+        32,
+    )
+    y += 28
+    draw.text((margin, y), "实验设置", fill="#111827", font=heading_font)
+    y += 42
+    bullets = [
+        f"输入窗口：过去 {config['inputWindow']} 天多变量时间序列。",
+        f"预测长度：未来 90 天和 365 天 global_active_power。",
+        "模型：LSTM、Transformer、CNN-Transformer。",
+        f"每轮训练：100 epoch；随机种子：{config['seeds']}。",
+        "总训练量：3 × 2 × 5 × 100 = 3000 epoch。",
+        "指标：MSE 与 MAE，报告 mean±std；未新增 RMSE_kWh / MAE_kWh 辅助指标。",
+    ]
+    for item in bullets:
+        y = draw_paragraph(draw, (margin, y), f"• {item}", body_font, page_size[0] - margin * 2, 34)
+        y += 8
+    y += 18
+    draw.text((margin, y), "结果表", fill="#111827", font=heading_font)
+    y += 44
+    headers = ["模型", "长度", "runs", "MSE mean±std", "MAE mean±std"]
+    widths = [260, 110, 90, 330, 330]
+    x = margin
+    for header, width in zip(headers, widths):
+        draw.rectangle([x, y, x + width, y + 42], fill="#f3f4f6", outline="#9ca3af")
+        draw.text((x + 10, y + 10), header, fill="#111827", font=small_font)
+        x += width
+    y += 42
+    for row in rows:
+        x = margin
+        values = [
+            MODEL_LABELS[row["model"]],
+            f"{row['horizon']}天",
+            row["runs"],
+            f"{format_number(float(row['mse_mean']))} ± {format_number(float(row['mse_std']))}",
+            f"{format_number(float(row['mae_mean']))} ± {format_number(float(row['mae_std']))}",
+        ]
+        for value, width in zip(values, widths):
+            draw.rectangle([x, y, x + width, y + 42], outline="#d1d5db")
+            draw.text((x + 10, y + 10), value, fill="#111827", font=small_font)
+            x += width
+        y += 42
+    pages.append(page1)
+
+    for title, image_name in [
+        ("MSE 指标对比", "metrics_mse.png"),
+        ("90 天预测曲线对比", "comparison_h90.png"),
+        ("365 天预测曲线对比", "comparison_h365.png"),
+    ]:
+        page = Image.new("RGB", page_size, "white")
+        draw = ImageDraw.Draw(page)
+        draw.text((margin, margin), title, fill="#111827", font=heading_font)
+        figure = Image.open(project_path("results", "figures", image_name)).convert("RGB")
+        max_w = page_size[0] - margin * 2
+        max_h = page_size[1] - margin * 2 - 80
+        ratio = min(max_w / figure.width, max_h / figure.height)
+        figure = figure.resize((int(figure.width * ratio), int(figure.height * ratio)))
+        page.paste(figure, (margin, margin + 70))
+        pages.append(page)
+
+    pages[0].save(project_path("reports", "report.pdf"), save_all=True, append_images=pages[1:])
+
+
+def generate_docx_with_pandoc() -> None:
+    command = [
+        "pandoc",
+        str(project_path("reports", "report.md")),
+        "--resource-path",
+        str(project_path("reports")),
+        "-o",
+        str(project_path("reports", "report.docx")),
+    ]
+    subprocess.run(command, check=True)
+
+
+def main() -> None:
+    project_path("reports").mkdir(parents=True, exist_ok=True)
+    copy_report_figures()
+    markdown = generate_markdown()
+    project_path("reports", "report.md").write_text(markdown, encoding="utf-8")
+    project_path("reports", "report.html").write_text(markdown_to_html(markdown), encoding="utf-8")
+    rows = ordered_summary_rows()
+    generate_pdf(rows)
+    generate_docx_with_pandoc()
+    print("Wrote reports/report.md, reports/report.html, reports/report.pdf, and reports/report.docx")
+
+
+if __name__ == "__main__":
+    main()

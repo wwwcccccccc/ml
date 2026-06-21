@@ -29,10 +29,17 @@ Raw data is stored under `data/raw`. Processed daily data and sliding-window man
 
 ## Environment
 
-The project uses Node.js and TensorFlow.js:
+The original implementation uses Node.js and TensorFlow.js and is kept under `src/`:
 
 ```bash
 npm install
+```
+
+The 100-epoch rerun uses the added Python/PyTorch implementation under `py_src/`:
+
+```bash
+pip install -r requirements.txt
+python -c "import torch; print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0))"
 ```
 
 ## Reproduce
@@ -49,13 +56,21 @@ Prepare daily data:
 npm run prepare
 ```
 
-Run all experiments:
+Run the original TensorFlow.js experiments:
 
 ```bash
 npm run train
 ```
 
-Generate figures and report:
+Run the PyTorch CUDA experiments used for the updated report. The shared config sets all three models to 100 epochs, with `input_window = 90`, horizons `[90, 365]`, seeds `[7, 11, 13, 17, 19]`, and batch size 128.
+
+```bash
+python -m py_src.train
+python -m py_src.plot
+python -m py_src.generate_report
+```
+
+Generate figures and report with the original JS scripts:
 
 ```bash
 npm run plot
@@ -77,10 +92,17 @@ npm run pipeline
 - `data/samples/samples_h365.csv`: 365-day sliding-window samples
 - `results/metrics_runs.csv`: per-run metrics
 - `results/metrics_summary.csv`: mean/std metrics
+- `results/metrics_summary.json`: JSON copy of mean/std metrics
+- `results/predictions/{model}_h{horizon}_seed7.json`: representative test predictions
+- `results/figures/*.png`: report-ready prediction and metric figures
 - `results/figures/*.svg`: prediction and metric figures
 - `reports/report.md`: report in Markdown
 - `reports/report.html`: report in HTML
+- `reports/report.pdf`: report in PDF
+- `reports/report.docx`: report in Word format
 
 ## Notes
 
 The original PDF mentions `train.csv` and `tes.csv`, but no such files were included in the folder. This project regenerates reproducible train/test data from the public raw sources specified in the assignment.
+
+The updated PyTorch report records Linux + NVIDIA A100 execution, 100 epochs per run, five seeds per model/horizon, and total training volume `3 × 2 × 5 × 100 = 3000` epochs. Metrics are reported as MSE/MAE mean±std on the daily `global_active_power` scale.

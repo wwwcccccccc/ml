@@ -2,51 +2,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="520" viewBox="0 0 1080 520">
   <rect width="100%" height="100%" fill="#ffffff"/>
   <text x="76" y="26" font-size="18" font-weight="700" fill="#111827">Mean MSE by Model and Forecast Length</text>
-  
-        <line x1="76" y1="430" x2="1044" y2="430" stroke="#e5e7eb"/>
-        <text x="66" y="434" text-anchor="end" font-size="12" fill="#4b5563">0</text>
-
-        <line x1="76" y1="333" x2="1044" y2="333" stroke="#e5e7eb"/>
-        <text x="66" y="337" text-anchor="end" font-size="12" fill="#4b5563">76086</text>
-
-        <line x1="76" y1="236" x2="1044" y2="236" stroke="#e5e7eb"/>
-        <text x="66" y="240" text-anchor="end" font-size="12" fill="#4b5563">152173</text>
-
-        <line x1="76" y1="139" x2="1044" y2="139" stroke="#e5e7eb"/>
-        <text x="66" y="143" text-anchor="end" font-size="12" fill="#4b5563">228259</text>
-
-        <line x1="76" y1="42" x2="1044" y2="42" stroke="#e5e7eb"/>
-        <text x="66" y="46" text-anchor="end" font-size="12" fill="#4b5563">304346</text>
+  <line x1="76" y1="430.00" x2="1044" y2="430.00" stroke="#e5e7eb"/> <text x="66" y="434.00" text-anchor="end" font-size="12" fill="#4b5563">0</text> <line x1="76" y1="333.00" x2="1044" y2="333.00" stroke="#e5e7eb"/> <text x="66" y="337.00" text-anchor="end" font-size="12" fill="#4b5563">141946</text> <line x1="76" y1="236.00" x2="1044" y2="236.00" stroke="#e5e7eb"/> <text x="66" y="240.00" text-anchor="end" font-size="12" fill="#4b5563">283892</text> <line x1="76" y1="139.00" x2="1044" y2="139.00" stroke="#e5e7eb"/> <text x="66" y="143.00" text-anchor="end" font-size="12" fill="#4b5563">425837</text> <line x1="76" y1="42.00" x2="1044" y2="42.00" stroke="#e5e7eb"/> <text x="66" y="46.00" text-anchor="end" font-size="12" fill="#4b5563">567783</text>
   <line x1="76" y1="430" x2="1044" y2="430" stroke="#374151"/>
   <line x1="76" y1="42" x2="76" y2="430" stroke="#374151"/>
-  
-        <rect x="76" y="201.1778793705254" width="64" height="228.8221206294746" fill="#2563eb" rx="3"/>
-        <text x="108" y="194.1778793705254" text-anchor="middle" font-size="11" fill="#111827">179487</text>
-        <text x="108" y="450" text-anchor="middle" font-size="11" fill="#374151">LSTM</text>
-        <text x="108" y="468" text-anchor="middle" font-size="11" fill="#6b7280">90d</text>
-
-        <rect x="174" y="83.5714285714286" width="64" height="346.4285714285714" fill="#dc2626" rx="3"/>
-        <text x="206" y="76.5714285714286" text-anchor="middle" font-size="11" fill="#111827">271737</text>
-        <text x="206" y="450" text-anchor="middle" font-size="11" fill="#374151">Transformer</text>
-        <text x="206" y="468" text-anchor="middle" font-size="11" fill="#6b7280">90d</text>
-
-        <rect x="272" y="137.63663668938648" width="64" height="292.3633633106135" fill="#059669" rx="3"/>
-        <text x="304" y="130.63663668938648" text-anchor="middle" font-size="11" fill="#111827">229329</text>
-        <text x="304" y="450" text-anchor="middle" font-size="11" fill="#374151">CNN-Transformer</text>
-        <text x="304" y="468" text-anchor="middle" font-size="11" fill="#6b7280">90d</text>
-
-        <rect x="370" y="198.3299413478104" width="64" height="231.6700586521896" fill="#2563eb" rx="3"/>
-        <text x="402" y="191.3299413478104" text-anchor="middle" font-size="11" fill="#111827">181721</text>
-        <text x="402" y="450" text-anchor="middle" font-size="11" fill="#374151">LSTM</text>
-        <text x="402" y="468" text-anchor="middle" font-size="11" fill="#6b7280">365d</text>
-
-        <rect x="468" y="90.29880445272892" width="64" height="339.7011955472711" fill="#dc2626" rx="3"/>
-        <text x="500" y="83.29880445272892" text-anchor="middle" font-size="11" fill="#111827">266461</text>
-        <text x="500" y="450" text-anchor="middle" font-size="11" fill="#374151">Transformer</text>
-        <text x="500" y="468" text-anchor="middle" font-size="11" fill="#6b7280">365d</text>
-
-        <rect x="566" y="128.411763333" width="64" height="301.588236667" fill="#059669" rx="3"/>
-        <text x="598" y="121.41176333300001" text-anchor="middle" font-size="11" fill="#111827">236565</text>
-        <text x="598" y="450" text-anchor="middle" font-size="11" fill="#374151">CNN-Transformer</text>
-        <text x="598" y="468" text-anchor="middle" font-size="11" fill="#6b7280">365d</text>
+  <rect x="76" y="277.98" width="64" height="152.02" fill="#2563eb" rx="3"/> <line x1="108.00" y1="269.53" x2="108.00" y2="286.44" stroke="#111827"/> <line x1="98.00" y1="269.53" x2="118.00" y2="269.53" stroke="#111827"/> <line x1="98.00" y1="286.44" x2="118.00" y2="286.44" stroke="#111827"/> <text x="108.00" y="270.98" text-anchor="middle" font-size="11" fill="#111827">222456</text> <text x="108.00" y="450" text-anchor="middle" font-size="11" fill="#374151">LSTM</text> <text x="108.00" y="468" text-anchor="middle" font-size="11" fill="#6b7280">90d</text> <rect x="174" y="131.55" width="64" height="298.45" fill="#dc2626" rx="3"/> <line x1="206.00" y1="116.33" x2="206.00" y2="146.77" stroke="#111827"/> <line x1="196.00" y1="116.33" x2="216.00" y2="116.33" stroke="#111827"/> <line x1="196.00" y1="146.77" x2="216.00" y2="146.77" stroke="#111827"/> <text x="206.00" y="124.55" text-anchor="middle" font-size="11" fill="#111827">436743</text> <text x="206.00" y="450" text-anchor="middle" font-size="11" fill="#374151">Transformer</text> <text x="206.00" y="468" text-anchor="middle" font-size="11" fill="#6b7280">90d</text> <rect x="272" y="170.03" width="64" height="259.97" fill="#059669" rx="3"/> <line x1="304.00" y1="150.67" x2="304.00" y2="189.40" stroke="#111827"/> <line x1="294.00" y1="150.67" x2="314.00" y2="150.67" stroke="#111827"/> <line x1="294.00" y1="189.40" x2="314.00" y2="189.40" stroke="#111827"/> <text x="304.00" y="163.03" text-anchor="middle" font-size="11" fill="#111827">380425</text> <text x="304.00" y="450" text-anchor="middle" font-size="11" fill="#374151">CNN-Transformer</text> <text x="304.00" y="468" text-anchor="middle" font-size="11" fill="#6b7280">90d</text> <rect x="370" y="291.20" width="64" height="138.80" fill="#2563eb" rx="3"/> <line x1="402.00" y1="287.07" x2="402.00" y2="295.32" stroke="#111827"/> <line x1="392.00" y1="287.07" x2="412.00" y2="287.07" stroke="#111827"/> <line x1="392.00" y1="295.32" x2="412.00" y2="295.32" stroke="#111827"/> <text x="402.00" y="284.20" text-anchor="middle" font-size="11" fill="#111827">203121</text> <text x="402.00" y="450" text-anchor="middle" font-size="11" fill="#374151">LSTM</text> <text x="402.00" y="468" text-anchor="middle" font-size="11" fill="#6b7280">365d</text> <rect x="468" y="102.64" width="64" height="327.36" fill="#dc2626" rx="3"/> <line x1="500.00" y1="83.57" x2="500.00" y2="121.70" stroke="#111827"/> <line x1="490.00" y1="83.57" x2="510.00" y2="83.57" stroke="#111827"/> <line x1="490.00" y1="121.70" x2="510.00" y2="121.70" stroke="#111827"/> <text x="500.00" y="95.64" text-anchor="middle" font-size="11" fill="#111827">479048</text> <text x="500.00" y="450" text-anchor="middle" font-size="11" fill="#374151">Transformer</text> <text x="500.00" y="468" text-anchor="middle" font-size="11" fill="#6b7280">365d</text> <rect x="566" y="130.48" width="64" height="299.52" fill="#059669" rx="3"/> <line x1="598.00" y1="98.78" x2="598.00" y2="162.17" stroke="#111827"/> <line x1="588.00" y1="98.78" x2="608.00" y2="98.78" stroke="#111827"/> <line x1="588.00" y1="162.17" x2="608.00" y2="162.17" stroke="#111827"/> <text x="598.00" y="123.48" text-anchor="middle" font-size="11" fill="#111827">438312</text> <text x="598.00" y="450" text-anchor="middle" font-size="11" fill="#374151">CNN-Transformer</text> <text x="598.00" y="468" text-anchor="middle" font-size="11" fill="#6b7280">365d</text>
 </svg>

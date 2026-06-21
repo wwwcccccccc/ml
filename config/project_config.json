@@ -4,11 +4,11 @@
   "seeds": [7, 11, 13, 17, 19],
   "testRatio": 0.2,
   "validationRatio": 0.15,
-  "batchSize": 64,
+  "batchSize": 128,
   "epochs": {
-    "lstm": 6,
-    "transformer": 6,
-    "cnn_transformer": 6
+    "lstm": 100,
+    "transformer": 100,
+    "cnn_transformer": 100
   },
   "learningRate": {
     "lstm": 0.006,
