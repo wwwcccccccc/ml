@@ -1,0 +1,28 @@
+[
+  {
+    "model": "fd_da_net",
+    "horizon": 90,
+    "runs": 5,
+    "mse_mean": 240606.3109171965,
+    "mse_std": 12692.059265245613,
+    "mae_mean": 378.98295390460146,
+    "mae_std": 12.822055393845394,
+    "mse_normalized_mean": 0.0195350285524493,
+    "mse_normalized_std": 0.0010304789411398408,
+    "mae_normalized_mean": 0.10798742743863221,
+    "mae_normalized_std": 0.0036535172602376706
+  },
+  {
+    "model": "fd_da_net",
+    "horizon": 365,
+    "runs": 5,
+    "mse_mean": 346873.4482173862,
+    "mse_std": 101380.32820311972,
+    "mae_mean": 449.700856939985,
+    "mae_std": 67.4621550038293,
+    "mse_normalized_mean": 0.028162946553536274,
+    "mse_normalized_std": 0.008231153964854774,
+    "mae_normalized_mean": 0.12813779084916702,
+    "mae_normalized_std": 0.01922267068481027
+  }
+]

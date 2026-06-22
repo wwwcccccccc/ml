@@ -121,11 +121,7 @@ class CNNTransformerForecaster(TransformerForecaster):
 
 
 class FDDANetForecaster(nn.Module):
-    """Frequency-Domain Dynamic Attention Network.
-
-    The sequence length is fixed by the sample window, so the learnable spectral
-    filter can be kept compact while the FFT/IFFT path remains differentiable.
-    """
+    """Dynamic attention forecaster with FFT features and time-domain attention."""
 
     def __init__(
         self,
@@ -180,7 +176,7 @@ class FDDANetForecaster(nn.Module):
             self.v_projection,
             self.attn_output,
             *[layer for layer in self.gate if isinstance(layer, nn.Linear)],
-            *[layer for layer in self.output if isinstance(layer, nn.Linear)],
+            self.output,
         ]:
             nn.init.xavier_uniform_(module.weight)
             nn.init.zeros_(module.bias)
@@ -193,13 +189,13 @@ class FDDANetForecaster(nn.Module):
         hidden = torch.fft.irfft(freq * spectral_filter, n=self.input_window, dim=1, norm="ortho")
         return self.freq_norm(self.activation(hidden))
 
-    def frequency_attention(self, hidden: torch.Tensor) -> torch.Tensor:
-        q_freq = torch.fft.rfft(self.q_projection(hidden), n=self.input_window, dim=1, norm="ortho")
-        k_freq = torch.fft.rfft(self.k_projection(hidden), n=self.input_window, dim=1, norm="ortho")
-        v_freq = torch.fft.rfft(self.v_projection(hidden), n=self.input_window, dim=1, norm="ortho")
-        score = q_freq * torch.conj(k_freq) * self.scale
-        spectral_gate = torch.complex(torch.tanh(score.real), torch.tanh(score.imag))
-        attended = torch.fft.irfft(spectral_gate * v_freq, n=self.input_window, dim=1, norm="ortho")
+    def self_attention(self, hidden: torch.Tensor) -> torch.Tensor:
+        query = self.q_projection(hidden)
+        key = self.k_projection(hidden)
+        value = self.v_projection(hidden)
+        scores = torch.matmul(query, key.transpose(1, 2)) * self.scale
+        weights = torch.softmax(scores, dim=-1)
+        attended = torch.matmul(weights, value)
         return self.attn_norm(self.attn_output(attended))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -207,7 +203,7 @@ class FDDANetForecaster(nn.Module):
         time_hidden, _ = self.time_encoder(projected)
         h_time = self.time_norm(time_hidden)
         h_freq = self.frequency_branch(projected)
-        h_attn = self.frequency_attention(h_time)
+        h_attn = self.self_attention(h_time)
 
         gate_input = torch.cat([x.mean(dim=1), x[:, -1, :]], dim=-1)
         weights = torch.softmax(self.gate(gate_input), dim=-1).unsqueeze(1).unsqueeze(-1)
