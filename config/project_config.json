@@ -4,6 +4,10 @@
   "seeds": [7, 11, 13, 17, 19],
   "testRatio": 0.2,
   "validationRatio": 0.15,
+  "scaler": {
+    "type": "minmax",
+    "featureRange": [0, 1]
+  },
   "batchSize": 128,
   "epochs": {
     "lstm": 100,

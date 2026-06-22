@@ -9,5 +9,12 @@
     "enabled": true,
     "patience": 15,
     "minDelta": 0.0005
+  },
+  "scaler": {
+    "type": "minmax",
+    "featureRange": [
+      0,
+      1
+    ]
   }
 }

@@ -40,7 +40,7 @@ sub_metering_remainder = global_active_power * 1000 / 60
 
 <p>天气数据选用 PARIS-MONTSOURIS 站，提取 RR、NBJRR1、NBJRR5、NBJRR10、NBJBROU。其中 RR 按作业说明除以 10。月度气象变量扩展到对应月份的每日样本，同时加入月份、星期、年内日和周末等周期性特征。</p>
 
-<p>样本构造沿用原项目：input_window = 90，horizons = [90, 365]，按时间顺序划分 train/test，并从训练样本尾部切出验证集。归一化器只使用训练样本拟合，验证集和测试集只应用训练阶段得到的均值与标准差，避免测试集泄漏。</p>
+<p>样本构造沿用原项目：input_window = 90，horizons = [90, 365]，按时间顺序划分 train/test，并从训练样本尾部切出验证集。输入特征和目标值使用 MinMaxScaler(feature_range=(0, 1)) 等价公式缩放，min/max 只在训练样本拟合；验证集和测试集只使用训练阶段得到的 min/max 进行变换，不重新拟合且不裁剪，避免测试集泄漏。</p>
 
 <h3>2.2 LSTM</h3>
 
@@ -60,17 +60,17 @@ sub_metering_remainder = global_active_power * 1000 / 60
 
 <table>
 <tr><th>模型</th><th>预测长度</th><th>实验轮数</th><th>MSE mean±std</th><th>MAE mean±std</th></tr>
-<tr><td>LSTM</td><td>90天</td><td>5</td><td>202399.077 ± 22354.314</td><td>334.276 ± 20.623</td></tr>
-<tr><td>Transformer</td><td>90天</td><td>5</td><td>246592.438 ± 11619.270</td><td>385.895 ± 12.445</td></tr>
-<tr><td>CNN-Transformer</td><td>90天</td><td>5</td><td>238201.962 ± 13739.208</td><td>377.789 ± 14.995</td></tr>
-<tr><td>LSTM</td><td>365天</td><td>5</td><td>180207.747 ± 1525.183</td><td>312.025 ± 2.747</td></tr>
-<tr><td>Transformer</td><td>365天</td><td>5</td><td>265445.029 ± 20928.203</td><td>397.012 ± 19.410</td></tr>
-<tr><td>CNN-Transformer</td><td>365天</td><td>5</td><td>247014.603 ± 41861.487</td><td>377.584 ± 34.912</td></tr>
+<tr><td>LSTM</td><td>90天</td><td>5</td><td>194181.813 ± 7986.170</td><td>324.838 ± 10.096</td></tr>
+<tr><td>Transformer</td><td>90天</td><td>5</td><td>251536.459 ± 10966.242</td><td>385.496 ± 10.802</td></tr>
+<tr><td>CNN-Transformer</td><td>90天</td><td>5</td><td>232389.326 ± 5139.475</td><td>369.645 ± 6.591</td></tr>
+<tr><td>LSTM</td><td>365天</td><td>5</td><td>187256.696 ± 1223.657</td><td>318.225 ± 1.353</td></tr>
+<tr><td>Transformer</td><td>365天</td><td>5</td><td>265277.138 ± 22081.374</td><td>395.518 ± 20.037</td></tr>
+<tr><td>CNN-Transformer</td><td>365天</td><td>5</td><td>227630.495 ± 11715.067</td><td>360.341 ± 11.854</td></tr>
 </table>
 
-<p>在 90 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 202399.077，平均 MAE 为 334.276。</p>
+<p>在 90 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 194181.813，平均 MAE 为 324.838。</p>
 
-<p>在 365 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 180207.747，平均 MAE 为 312.025。</p>
+<p>在 365 天预测任务中，按平均 MSE 计算表现最好的方法为 LSTM，平均 MSE 为 187256.696，平均 MAE 为 318.225。</p>
 
 <p>预测曲线和指标对比如下：</p>
 

@@ -148,7 +148,7 @@ sub_metering_remainder = global_active_power * 1000 / 60
 
 天气数据选用 {config['weatherStation']['name']} 站，提取 `RR`、`NBJRR1`、`NBJRR5`、`NBJRR10`、`NBJBROU`。其中 `RR` 按作业说明除以 10。月度气象变量扩展到对应月份的每日样本，同时加入月份、星期、年内日和周末等周期性特征。
 
-样本构造沿用原项目：`input_window = {config['inputWindow']}`，`horizons = {config['horizons']}`，按时间顺序划分 train/test，并从训练样本尾部切出验证集。归一化器只使用训练样本拟合，验证集和测试集只应用训练阶段得到的均值与标准差，避免测试集泄漏。
+样本构造沿用原项目：`input_window = {config['inputWindow']}`，`horizons = {config['horizons']}`，按时间顺序划分 train/test，并从训练样本尾部切出验证集。输入特征和目标值使用 `MinMaxScaler(feature_range=(0, 1))` 等价公式缩放，min/max 只在训练样本拟合；验证集和测试集只使用训练阶段得到的 min/max 进行变换，不重新拟合且不裁剪，避免测试集泄漏。
 
 ### 2.2 LSTM
 
@@ -427,7 +427,7 @@ def generate_pdf(rows: Sequence[Dict[str, str]]) -> None:
         f"天气数据选用 {config['weatherStation']['name']} 站，提取 RR、NBJRR1、NBJRR5、NBJRR10、NBJBROU。其中 RR 按作业说明除以 10。月度气象变量扩展到对应月份的每日样本，同时加入月份、星期、年内日和周末等周期性特征。"
     )
     add_paragraph(
-        f"样本构造沿用原项目：input_window = {config['inputWindow']}，horizons = {config['horizons']}，按时间顺序划分 train/test，并从训练样本尾部切出验证集。归一化器只使用训练样本拟合，验证集和测试集只应用训练阶段得到的均值与标准差，避免测试集泄漏。"
+        f"样本构造沿用原项目：input_window = {config['inputWindow']}，horizons = {config['horizons']}，按时间顺序划分 train/test，并从训练样本尾部切出验证集。输入特征和目标值采用 MinMaxScaler(feature_range=(0, 1)) 等价公式缩放，min/max 只在训练样本拟合；验证集和测试集只使用训练阶段得到的 min/max 变换，不重新拟合且不裁剪，避免测试集泄漏。"
     )
 
     add_heading("2.2 LSTM", 3)

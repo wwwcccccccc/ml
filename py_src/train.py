@@ -302,6 +302,7 @@ def save_metrics(rows: Sequence[Dict[str, object]]) -> None:
 
 def write_environment_info(device: torch.device) -> None:
     gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
+    config = read_json(project_path("config", "project_config.json"))
     write_json(
         project_path("results", "environment.json"),
         {
@@ -311,7 +312,8 @@ def write_environment_info(device: torch.device) -> None:
             "torch_cuda": torch.version.cuda,
             "device": str(device),
             "gpu_name": gpu_name,
-            "early_stopping": read_json(project_path("config", "project_config.json")).get("earlyStopping", {}),
+            "early_stopping": config.get("earlyStopping", {}),
+            "scaler": config.get("scaler", {}),
         },
     )
 

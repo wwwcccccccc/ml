@@ -103,39 +103,37 @@ def compute_scaler_from_samples(
     feature_columns: Sequence[str],
     target_column: str,
 ) -> Dict[str, object]:
-    feature_sums = [0.0 for _ in feature_columns]
-    feature_sq_sums = [0.0 for _ in feature_columns]
-    feature_count = 0
-    target_sum = 0.0
-    target_sq_sum = 0.0
-    target_count = 0
+    feature_min = [math.inf for _ in feature_columns]
+    feature_max = [-math.inf for _ in feature_columns]
+    target_min = math.inf
+    target_max = -math.inf
 
     for sample in samples:
         for idx in range(int(sample["input_start_idx"]), int(sample["input_end_idx"]) + 1):
             for col_idx, column in enumerate(feature_columns):
                 value = float(rows[idx][column])
-                feature_sums[col_idx] += value
-                feature_sq_sums[col_idx] += value * value
-            feature_count += 1
+                feature_min[col_idx] = min(feature_min[col_idx], value)
+                feature_max[col_idx] = max(feature_max[col_idx], value)
         for idx in range(int(sample["target_start_idx"]), int(sample["target_end_idx"]) + 1):
             value = float(rows[idx][target_column])
-            target_sum += value
-            target_sq_sum += value * value
-            target_count += 1
+            target_min = min(target_min, value)
+            target_max = max(target_max, value)
 
-    feature_mean = [value / feature_count for value in feature_sums]
-    feature_std = []
-    for sum_sq, mean in zip(feature_sq_sums, feature_mean):
-        variance = max(sum_sq / feature_count - mean * mean, 1e-8)
-        feature_std.append(math.sqrt(variance))
-    target_mean = target_sum / target_count
-    target_std = math.sqrt(max(target_sq_sum / target_count - target_mean * target_mean, 1e-8))
+    feature_scale = [
+        maximum - minimum if maximum > minimum else 1.0
+        for minimum, maximum in zip(feature_min, feature_max)
+    ]
+    target_scale = target_max - target_min if target_max > target_min else 1.0
 
     return {
-        "featureMean": feature_mean,
-        "featureStd": feature_std,
-        "targetMean": target_mean,
-        "targetStd": target_std,
+        "type": "minmax",
+        "featureRange": [0.0, 1.0],
+        "featureMin": feature_min,
+        "featureMax": feature_max,
+        "featureScale": feature_scale,
+        "targetMin": target_min,
+        "targetMax": target_max,
+        "targetScale": target_scale,
     }
 
 
@@ -146,10 +144,10 @@ def make_arrays(
     target_column: str,
     scaler: Dict[str, object],
 ) -> SplitData:
-    feature_mean = scaler["featureMean"]
-    feature_std = scaler["featureStd"]
-    target_mean = float(scaler["targetMean"])
-    target_std = float(scaler["targetStd"])
+    feature_min = scaler["featureMin"]
+    feature_scale = scaler["featureScale"]
+    target_min = float(scaler["targetMin"])
+    target_scale = float(scaler["targetScale"])
     x_rows: List[List[List[float]]] = []
     y_rows: List[List[float]] = []
     y_raw: List[List[float]] = []
@@ -160,7 +158,7 @@ def make_arrays(
         for idx in range(int(sample["input_start_idx"]), int(sample["input_end_idx"]) + 1):
             x_sample.append(
                 [
-                    (float(rows[idx][column]) - float(feature_mean[col_idx])) / float(feature_std[col_idx])
+                    (float(rows[idx][column]) - float(feature_min[col_idx])) / float(feature_scale[col_idx])
                     for col_idx, column in enumerate(feature_columns)
                 ]
             )
@@ -170,7 +168,7 @@ def make_arrays(
         for idx in range(int(sample["target_start_idx"]), int(sample["target_end_idx"]) + 1):
             value = float(rows[idx][target_column])
             y_raw_sample.append(value)
-            y_sample.append((value - target_mean) / target_std)
+            y_sample.append((value - target_min) / target_scale)
             date_sample.append(str(rows[idx]["date"]))
         x_rows.append(x_sample)
         y_rows.append(y_sample)
@@ -215,6 +213,6 @@ def load_dataset(horizon: int) -> ForecastDataset:
 
 
 def inverse_target_rows(values: Sequence[Sequence[float]], scaler: Dict[str, object]) -> List[List[float]]:
-    target_mean = float(scaler["targetMean"])
-    target_std = float(scaler["targetStd"])
-    return [[float(value) * target_std + target_mean for value in row] for row in values]
+    target_min = float(scaler["targetMin"])
+    target_scale = float(scaler["targetScale"])
+    return [[float(value) * target_scale + target_min for value in row] for row in values]
