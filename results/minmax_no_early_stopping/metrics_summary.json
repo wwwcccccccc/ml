@@ -6,7 +6,11 @@
     "mse_mean": 199191.42096406652,
     "mse_std": 11403.347716339184,
     "mae_mean": 325.00940800693706,
-    "mae_std": 10.620535892999204
+    "mae_std": 10.620535892999204,
+    "mse_normalized_mean": 0.01617251867361289,
+    "mse_normalized_std": 0.0009258473733036189,
+    "mae_normalized_mean": 0.09260820114686578,
+    "mae_normalized_std": 0.0030262161649344784
   },
   {
     "model": "transformer",
@@ -15,7 +19,11 @@
     "mse_mean": 247735.53429893777,
     "mse_std": 19176.35505470105,
     "mae_mean": 384.22610115643795,
-    "mae_std": 18.32324988814054
+    "mae_std": 18.32324988814054,
+    "mse_normalized_mean": 0.020113855984238392,
+    "mse_normalized_std": 0.001556944363933876,
+    "mae_normalized_mean": 0.1094814094151143,
+    "mae_normalized_std": 0.0052210279748855365
   },
   {
     "model": "cnn_transformer",
@@ -24,7 +32,11 @@
     "mse_mean": 222404.70479628406,
     "mse_std": 8603.814084989946,
     "mae_mean": 361.27769978822465,
-    "mae_std": 11.231396340128198
+    "mae_std": 11.231396340128198,
+    "mse_normalized_mean": 0.018057224673677714,
+    "mse_normalized_std": 0.0006985508877859503,
+    "mae_normalized_mean": 0.1029424904867701,
+    "mae_normalized_std": 0.003200274779136744
   },
   {
     "model": "lstm",
@@ -33,7 +45,11 @@
     "mse_mean": 189531.59096923977,
     "mse_std": 6561.426918937497,
     "mae_mean": 326.1782748774889,
-    "mae_std": 6.943030731684138
+    "mae_std": 6.943030731684138,
+    "mse_normalized_mean": 0.015388228967664942,
+    "mse_normalized_std": 0.0005327277593506684,
+    "mae_normalized_mean": 0.09294125814643321,
+    "mae_normalized_std": 0.0019783476131095593
   },
   {
     "model": "transformer",
@@ -42,7 +58,11 @@
     "mse_mean": 256135.74532181086,
     "mse_std": 27175.172682333025,
     "mae_mean": 388.54851176437745,
-    "mae_std": 24.004832814390248
+    "mae_std": 24.004832814390248,
+    "mse_normalized_mean": 0.020795876168502304,
+    "mse_normalized_std": 0.002206375081499962,
+    "mae_normalized_mean": 0.11071303736543772,
+    "mae_normalized_std": 0.006839938571022802
   },
   {
     "model": "cnn_transformer",
@@ -51,6 +71,10 @@
     "mse_mean": 228360.2746318921,
     "mse_std": 6109.199790389445,
     "mae_mean": 360.9160371005606,
-    "mae_std": 5.25119515846426
+    "mae_std": 5.25119515846426,
+    "mse_normalized_mean": 0.018540762387863462,
+    "mse_normalized_std": 0.0004960110591747261,
+    "mae_normalized_mean": 0.10283943829781379,
+    "mae_normalized_std": 0.0014962758785312638
   }
 ]

@@ -33,6 +33,8 @@ METRIC_COLUMNS = [
     "seed",
     "mse",
     "mae",
+    "mse_normalized",
+    "mae_normalized",
     "train_loss_final",
     "val_loss_final",
     "best_epoch",
@@ -193,6 +195,12 @@ def train_one(
     train_loss = evaluate_loss(model, dataset.train.x, dataset.train.y, device, batch_size)
     val_loss = evaluate_loss(model, dataset.val.x, dataset.val.y, device, batch_size)
     pred_norm = predict_rows(model, dataset.test.x, device, batch_size)
+    true_norm_flat = flatten(dataset.test.y.tolist())
+    pred_norm_flat = flatten(pred_norm)
+    normalized_metrics = {
+        "mse": mse(true_norm_flat, pred_norm_flat),
+        "mae": mae(true_norm_flat, pred_norm_flat),
+    }
     pred_raw = inverse_target_rows(pred_norm, dataset.scaler)
     true_flat = flatten(dataset.test.y_raw)
     pred_flat = flatten(pred_raw)
@@ -207,6 +215,8 @@ def train_one(
         "seed": seed,
         "mse": metrics["mse"],
         "mae": metrics["mae"],
+        "mse_normalized": normalized_metrics["mse"],
+        "mae_normalized": normalized_metrics["mae"],
         "train_loss_final": train_loss,
         "val_loss_final": val_loss,
         "best_epoch": best_epoch,
@@ -280,6 +290,8 @@ def aggregate_metrics(rows: Iterable[Dict[str, object]]) -> List[Dict[str, objec
         model, horizon = key.split("|")
         mses = [float(row["mse"]) for row in group_rows]
         maes = [float(row["mae"]) for row in group_rows]
+        normalized_mses = [float(row["mse_normalized"]) for row in group_rows]
+        normalized_maes = [float(row["mae_normalized"]) for row in group_rows]
         summary.append(
             {
                 "model": model,
@@ -289,6 +301,10 @@ def aggregate_metrics(rows: Iterable[Dict[str, object]]) -> List[Dict[str, objec
                 "mse_std": std(mses),
                 "mae_mean": mean(maes),
                 "mae_std": std(maes),
+                "mse_normalized_mean": mean(normalized_mses),
+                "mse_normalized_std": std(normalized_mses),
+                "mae_normalized_mean": mean(normalized_maes),
+                "mae_normalized_std": std(normalized_maes),
             }
         )
     return summary
@@ -301,7 +317,19 @@ def save_metrics(rows: Sequence[Dict[str, object]], output_dir: Path | None = No
     write_csv(
         result_dir / "metrics_summary.csv",
         summary,
-        ["model", "horizon", "runs", "mse_mean", "mse_std", "mae_mean", "mae_std"],
+        [
+            "model",
+            "horizon",
+            "runs",
+            "mse_mean",
+            "mse_std",
+            "mae_mean",
+            "mae_std",
+            "mse_normalized_mean",
+            "mse_normalized_std",
+            "mae_normalized_mean",
+            "mae_normalized_std",
+        ],
     )
     write_json(result_dir / "metrics_summary.json", summary)
 

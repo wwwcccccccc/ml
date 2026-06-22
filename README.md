@@ -92,12 +92,13 @@ npm run pipeline
 - `data/processed/test.csv`: chronological daily test split for inspection
 - `data/samples/samples_h90.csv`: 90-day sliding-window samples
 - `data/samples/samples_h365.csv`: 365-day sliding-window samples
-- `results/metrics_runs.csv`: per-run metrics
-- `results/metrics_summary.csv`: mean/std metrics
+- `results/metrics_runs.csv`: per-run raw-scale and normalized test metrics
+- `results/metrics_summary.csv`: raw-scale and normalized test mean/std metrics
 - `results/metrics_summary.json`: JSON copy of mean/std metrics
 - `results/predictions/{model}_h{horizon}_seed7.json`: representative test predictions
 - `results/figures/*.png`: report-ready prediction and metric figures
 - `results/figures/*.svg`: prediction and metric figures
+- `results/figures/metrics_{mse,mae}_normalized.{png,svg}`: normalized test metric comparisons
 - `reports/report.md`: report in Markdown
 - `reports/report.html`: report in HTML
 - `reports/report.pdf`: report in PDF

@@ -15,6 +15,7 @@ Outputs:
 
 - `metrics_runs.csv`: 30 run-level results
 - `metrics_summary.csv` / `.json`: six mean/std rows
+- Normalized test MSE/MAE columns are computed on the `[0, 1]` target scale
 - `comparison_with_early_stopping.csv`: comparison against the main early-stopping results
 - `predictions/`: representative seed7 test and training predictions
 - `figures/`: test, training, and MSE comparison figures

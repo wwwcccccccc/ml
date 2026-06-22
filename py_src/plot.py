@@ -221,43 +221,51 @@ def ordered_summary_rows(summary_path: Path | None = None) -> List[Dict[str, obj
     return sorted(rows, key=lambda row: (int(row["horizon"]), order[str(row["model"])]))
 
 
-def render_metrics_svg(rows: Sequence[Dict[str, object]], output_path: Path) -> None:
+def render_metrics_svg(
+    rows: Sequence[Dict[str, object]],
+    output_path: Path,
+    mean_key: str = "mse_mean",
+    std_key: str = "mse_std",
+    title: str = "Mean MSE by Model and Forecast Length",
+) -> None:
     width = 1080
     height = 520
     margin = {"left": 76, "right": 36, "top": 42, "bottom": 90}
-    numeric_rows = [{**row, "mse_mean": float(row["mse_mean"]), "mse_std": float(row["mse_std"])} for row in rows]
-    max_mse = max(row["mse_mean"] + row["mse_std"] for row in numeric_rows) * 1.12
+    numeric_rows = [{**row, mean_key: float(row[mean_key]), std_key: float(row[std_key])} for row in rows]
+    max_value = max(row[mean_key] + row[std_key] for row in numeric_rows) * 1.12
     bar_w = 64
     gap = 34
     plot_h = height - margin["top"] - margin["bottom"]
 
     def y(value: float) -> float:
-        return margin["top"] + (1 - value / max_mse) * plot_h
+        return margin["top"] + (1 - value / max_value) * plot_h
 
     grid = []
-    for tick in axis_ticks(0, max_mse):
+    for tick in axis_ticks(0, max_value):
         yy = y(tick)
         grid.append(f'<line x1="{margin["left"]}" y1="{yy:.2f}" x2="{width - margin["right"]}" y2="{yy:.2f}" stroke="#e5e7eb"/>')
-        grid.append(f'<text x="{margin["left"] - 10}" y="{yy + 4:.2f}" text-anchor="end" font-size="12" fill="#4b5563">{tick:.0f}</text>')
+        tick_label = f"{tick:.4f}" if max_value < 100 else f"{tick:.0f}"
+        grid.append(f'<text x="{margin["left"] - 10}" y="{yy + 4:.2f}" text-anchor="end" font-size="12" fill="#4b5563">{tick_label}</text>')
     bars = []
     for idx, row in enumerate(numeric_rows):
         x = margin["left"] + idx * (bar_w + gap)
-        top = y(row["mse_mean"])
+        top = y(row[mean_key])
         h = height - margin["bottom"] - top
-        err_top = y(row["mse_mean"] + row["mse_std"])
-        err_bottom = y(max(row["mse_mean"] - row["mse_std"], 0))
+        err_top = y(row[mean_key] + row[std_key])
+        err_bottom = y(max(row[mean_key] - row[std_key], 0))
         model = str(row["model"])
         bars.append(f'<rect x="{x}" y="{top:.2f}" width="{bar_w}" height="{h:.2f}" fill="{COLORS[model]}" rx="3"/>')
         bars.append(f'<line x1="{x + bar_w / 2:.2f}" y1="{err_top:.2f}" x2="{x + bar_w / 2:.2f}" y2="{err_bottom:.2f}" stroke="#111827"/>')
         bars.append(f'<line x1="{x + bar_w / 2 - 10:.2f}" y1="{err_top:.2f}" x2="{x + bar_w / 2 + 10:.2f}" y2="{err_top:.2f}" stroke="#111827"/>')
         bars.append(f'<line x1="{x + bar_w / 2 - 10:.2f}" y1="{err_bottom:.2f}" x2="{x + bar_w / 2 + 10:.2f}" y2="{err_bottom:.2f}" stroke="#111827"/>')
-        bars.append(f'<text x="{x + bar_w / 2:.2f}" y="{top - 7:.2f}" text-anchor="middle" font-size="11" fill="#111827">{row["mse_mean"]:.0f}</text>')
+        label = f"{row[mean_key]:.4f}" if row[mean_key] < 100 else f"{row[mean_key]:.0f}"
+        bars.append(f'<text x="{x + bar_w / 2:.2f}" y="{top - 7:.2f}" text-anchor="middle" font-size="11" fill="#111827">{label}</text>')
         bars.append(f'<text x="{x + bar_w / 2:.2f}" y="{height - margin["bottom"] + 20}" text-anchor="middle" font-size="11" fill="#374151">{MODEL_LABELS[model]}</text>')
         bars.append(f'<text x="{x + bar_w / 2:.2f}" y="{height - margin["bottom"] + 38}" text-anchor="middle" font-size="11" fill="#6b7280">{row["horizon"]}d</text>')
     svg = f'''<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
   <rect width="100%" height="100%" fill="#ffffff"/>
-  <text x="{margin["left"]}" y="26" font-size="18" font-weight="700" fill="#111827">Mean MSE by Model and Forecast Length</text>
+  <text x="{margin["left"]}" y="26" font-size="18" font-weight="700" fill="#111827">{html.escape(title)}</text>
   {' '.join(grid)}
   <line x1="{margin["left"]}" y1="{height - margin["bottom"]}" x2="{width - margin["right"]}" y2="{height - margin["bottom"]}" stroke="#374151"/>
   <line x1="{margin["left"]}" y1="{margin["top"]}" x2="{margin["left"]}" y2="{height - margin["bottom"]}" stroke="#374151"/>
@@ -268,12 +276,18 @@ def render_metrics_svg(rows: Sequence[Dict[str, object]], output_path: Path) -> 
     output_path.write_text(svg, encoding="utf-8")
 
 
-def draw_metrics_png(rows: Sequence[Dict[str, object]], output_path: Path) -> None:
+def draw_metrics_png(
+    rows: Sequence[Dict[str, object]],
+    output_path: Path,
+    mean_key: str = "mse_mean",
+    std_key: str = "mse_std",
+    title: str = "Mean MSE by Model and Forecast Length",
+) -> None:
     width = 1350
     height = 680
     margin = {"left": 110, "right": 48, "top": 74, "bottom": 124}
-    numeric_rows = [{**row, "mse_mean": float(row["mse_mean"]), "mse_std": float(row["mse_std"])} for row in rows]
-    max_mse = max(row["mse_mean"] + row["mse_std"] for row in numeric_rows) * 1.12
+    numeric_rows = [{**row, mean_key: float(row[mean_key]), std_key: float(row[std_key])} for row in rows]
+    max_value = max(row[mean_key] + row[std_key] for row in numeric_rows) * 1.12
     bar_w = 78
     gap = 50
     plot_h = height - margin["top"] - margin["bottom"]
@@ -284,30 +298,30 @@ def draw_metrics_png(rows: Sequence[Dict[str, object]], output_path: Path) -> No
     small_font = font(14)
 
     def y(value: float) -> float:
-        return margin["top"] + (1 - value / max_mse) * plot_h
+        return margin["top"] + (1 - value / max_value) * plot_h
 
-    draw.text((margin["left"], 26), "Mean MSE by Model and Forecast Length", fill="#111827", font=title_font)
-    for tick in axis_ticks(0, max_mse):
+    draw.text((margin["left"], 26), title, fill="#111827", font=title_font)
+    for tick in axis_ticks(0, max_value):
         yy = y(tick)
         draw.line([(margin["left"], yy), (width - margin["right"], yy)], fill="#e5e7eb", width=1)
-        label = f"{tick:.0f}"
+        label = f"{tick:.4f}" if max_value < 100 else f"{tick:.0f}"
         bbox = draw.textbbox((0, 0), label, font=small_font)
         draw.text((margin["left"] - 12 - (bbox[2] - bbox[0]), yy - 8), label, fill="#4b5563", font=small_font)
     draw.line([(margin["left"], height - margin["bottom"]), (width - margin["right"], height - margin["bottom"])], fill="#374151", width=2)
     draw.line([(margin["left"], margin["top"]), (margin["left"], height - margin["bottom"])], fill="#374151", width=2)
     for idx, row in enumerate(numeric_rows):
         x = margin["left"] + idx * (bar_w + gap)
-        top = y(row["mse_mean"])
+        top = y(row[mean_key])
         bottom = height - margin["bottom"]
         model = str(row["model"])
         draw.rectangle([x, top, x + bar_w, bottom], fill=hex_to_rgb(COLORS[model]))
-        err_top = y(row["mse_mean"] + row["mse_std"])
-        err_bottom = y(max(row["mse_mean"] - row["mse_std"], 0))
+        err_top = y(row[mean_key] + row[std_key])
+        err_bottom = y(max(row[mean_key] - row[std_key], 0))
         mid = x + bar_w / 2
         draw.line([(mid, err_top), (mid, err_bottom)], fill="#111827", width=2)
         draw.line([(mid - 12, err_top), (mid + 12, err_top)], fill="#111827", width=2)
         draw.line([(mid - 12, err_bottom), (mid + 12, err_bottom)], fill="#111827", width=2)
-        label = f"{row['mse_mean']:.0f}"
+        label = f"{row[mean_key]:.4f}" if row[mean_key] < 100 else f"{row[mean_key]:.0f}"
         bbox = draw.textbbox((0, 0), label, font=small_font)
         draw.text((mid - (bbox[2] - bbox[0]) / 2, top - 24), label, fill="#111827", font=small_font)
         model_label = MODEL_LABELS[model]
@@ -343,6 +357,34 @@ def main() -> None:
     rows = ordered_summary_rows(results_dir / "metrics_summary.csv")
     render_metrics_svg(rows, output_dir / "metrics_mse.svg")
     draw_metrics_png(rows, output_dir / "metrics_mse.png")
+    render_metrics_svg(
+        rows,
+        output_dir / "metrics_mse_normalized.svg",
+        "mse_normalized_mean",
+        "mse_normalized_std",
+        "Normalized Test MSE by Model and Forecast Length",
+    )
+    draw_metrics_png(
+        rows,
+        output_dir / "metrics_mse_normalized.png",
+        "mse_normalized_mean",
+        "mse_normalized_std",
+        "Normalized Test MSE by Model and Forecast Length",
+    )
+    render_metrics_svg(
+        rows,
+        output_dir / "metrics_mae_normalized.svg",
+        "mae_normalized_mean",
+        "mae_normalized_std",
+        "Normalized Test MAE by Model and Forecast Length",
+    )
+    draw_metrics_png(
+        rows,
+        output_dir / "metrics_mae_normalized.png",
+        "mae_normalized_mean",
+        "mae_normalized_std",
+        "Normalized Test MAE by Model and Forecast Length",
+    )
     train_horizon = 90
     train_files = [
         results_dir / "predictions" / f"{model}_h{train_horizon}_seed{int(config['seeds'][0])}_train.json"
