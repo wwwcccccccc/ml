@@ -77,7 +77,12 @@ def load_prediction(path: Path) -> Dict[str, object]:
         return json.load(handle)
 
 
-def render_comparison_svg(horizon: int, prediction_files: Sequence[Path], output_path: Path) -> None:
+def render_comparison_svg(
+    horizon: int,
+    prediction_files: Sequence[Path],
+    output_path: Path,
+    title: str | None = None,
+) -> None:
     width = 1120
     height = 560
     margin = {"left": 72, "right": 32, "top": 36, "bottom": 70}
@@ -128,10 +133,11 @@ def render_comparison_svg(horizon: int, prediction_files: Sequence[Path], output
         legend.append(f'<line x1="{x}" y1="522" x2="{x + 30}" y2="522" stroke="{color}" stroke-width="3"/>')
         legend.append(f'<text x="{x + 38}" y="526" font-size="13" fill="#111827">{html.escape(label)}</text>')
 
+    chart_title = title or f"{horizon}-day Forecast: Prediction vs Ground Truth"
     svg = f'''<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
   <rect width="100%" height="100%" fill="#ffffff"/>
-  <text x="{margin["left"]}" y="24" font-size="18" font-weight="700" fill="#111827">{horizon}-day Forecast: Prediction vs Ground Truth</text>
+  <text x="{margin["left"]}" y="24" font-size="18" font-weight="700" fill="#111827">{html.escape(chart_title)}</text>
   {' '.join(y_axis)}
   {' '.join(x_axis)}
   <line x1="{margin["left"]}" y1="{height - margin["bottom"]}" x2="{width - margin["right"]}" y2="{height - margin["bottom"]}" stroke="#374151"/>
@@ -146,7 +152,12 @@ def render_comparison_svg(horizon: int, prediction_files: Sequence[Path], output
     output_path.write_text(svg, encoding="utf-8")
 
 
-def draw_comparison_png(horizon: int, prediction_files: Sequence[Path], output_path: Path) -> None:
+def draw_comparison_png(
+    horizon: int,
+    prediction_files: Sequence[Path],
+    output_path: Path,
+    title: str | None = None,
+) -> None:
     width = 1400
     height = 720
     margin = {"left": 96, "right": 42, "top": 58, "bottom": 96}
@@ -163,7 +174,8 @@ def draw_comparison_png(horizon: int, prediction_files: Sequence[Path], output_p
     plot_w = width - margin["left"] - margin["right"]
     plot_h = height - margin["top"] - margin["bottom"]
 
-    draw.text((margin["left"], 22), f"{horizon}-day Forecast: Prediction vs Ground Truth", fill="#111827", font=title_font)
+    chart_title = title or f"{horizon}-day Forecast: Prediction vs Ground Truth"
+    draw.text((margin["left"], 22), chart_title, fill="#111827", font=title_font)
     for tick in axis_ticks(min_y, max_y):
         y = margin["top"] + (1 - (tick - min_y) / (max_y - min_y)) * plot_h
         draw.line([(margin["left"], y), (width - margin["right"], y)], fill="#e5e7eb", width=1)
@@ -324,6 +336,29 @@ def main() -> None:
     rows = ordered_summary_rows()
     render_metrics_svg(rows, output_dir / "metrics_mse.svg")
     draw_metrics_png(rows, output_dir / "metrics_mse.png")
+    train_horizon = 90
+    train_files = [
+        project_path(
+            "results",
+            "predictions",
+            f"{model}_h{train_horizon}_seed{int(config['seeds'][0])}_train.json",
+        )
+        for model in MODEL_LABELS
+    ]
+    if all(path.exists() for path in train_files):
+        title = "Training Set: 90-day Forecast vs Ground Truth"
+        render_comparison_svg(
+            train_horizon,
+            train_files,
+            output_dir / "training_comparison_h90.svg",
+            title,
+        )
+        draw_comparison_png(
+            train_horizon,
+            train_files,
+            output_dir / "training_comparison_h90.png",
+            title,
+        )
     print("Wrote comparison and metric figures to results/figures")
 
 

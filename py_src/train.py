@@ -193,6 +193,7 @@ def train_one(dataset: ForecastDataset, model_name: str, seed: int, device: torc
     metrics = {"mse": mse(true_flat, pred_flat), "mae": mae(true_flat, pred_flat)}
     seconds = time.time() - start_time
     save_representative_prediction(dataset, model_name, seed, pred_raw)
+    save_representative_train_prediction(dataset, model, model_name, seed, device)
     return {
         "model": model_name,
         "horizon": dataset.horizon,
@@ -228,6 +229,38 @@ def save_representative_prediction(
             "dates": dataset.test.target_dates[sample_index],
             "groundTruth": dataset.test.y_raw[sample_index],
             "prediction": list(pred_raw[sample_index]),
+        },
+    )
+
+
+def save_representative_train_prediction(
+    dataset: ForecastDataset,
+    model: nn.Module,
+    model_name: str,
+    seed: int,
+    device: torch.device,
+) -> None:
+    first_seed = int(dataset.config["seeds"][0])
+    if seed != first_seed:
+        return
+    sample_index = math.floor(len(dataset.train.samples) * 0.65)
+    pred_norm = predict_rows(model, dataset.train.x[sample_index : sample_index + 1], device, 1)
+    pred_raw = inverse_target_rows(pred_norm, dataset.scaler)[0]
+    write_json(
+        project_path(
+            "results",
+            "predictions",
+            f"{model_name}_h{dataset.horizon}_seed{seed}_train.json",
+        ),
+        {
+            "model": model_name,
+            "horizon": dataset.horizon,
+            "seed": seed,
+            "split": "train",
+            "sample": dataset.train.samples[sample_index],
+            "dates": dataset.train.target_dates[sample_index],
+            "groundTruth": dataset.train.y_raw[sample_index],
+            "prediction": pred_raw,
         },
     )
 
