@@ -12,7 +12,7 @@
   "epochs": {
     "lstm": 100,
     "transformer": 100,
-    "cnn_transformer": 100
+    "fd_da_net": 100
   },
   "earlyStopping": {
     "enabled": true,
@@ -22,7 +22,7 @@
   "learningRate": {
     "lstm": 0.006,
     "transformer": 0.004,
-    "cnn_transformer": 0.004
+    "fd_da_net": 0.004
   },
   "modelSize": {
     "lstmUnits": 16,

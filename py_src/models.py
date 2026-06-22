@@ -65,7 +65,11 @@ class TransformerForecaster(nn.Module):
             norm_first=False,
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=1)
-        self.output = nn.Linear(input_window * d_model, horizon)
+        self.output = nn.Sequential(
+            nn.Linear(input_window * d_model, d_ff),
+            nn.GELU(),
+            nn.Linear(d_ff, horizon),
+        )
         self.reset_parameters()
 
     def reset_parameters(self) -> None:
@@ -116,6 +120,102 @@ class CNNTransformerForecaster(TransformerForecaster):
         return self.encoder(hidden)
 
 
+class FDDANetForecaster(nn.Module):
+    """Frequency-Domain Dynamic Attention Network.
+
+    The sequence length is fixed by the sample window, so the learnable spectral
+    filter can be kept compact while the FFT/IFFT path remains differentiable.
+    """
+
+    def __init__(
+        self,
+        input_window: int,
+        feature_count: int,
+        horizon: int,
+        d_model: int,
+        d_ff: int,
+    ) -> None:
+        super().__init__()
+        self.input_window = input_window
+        self.d_model = d_model
+        self.scale = d_model**-0.5
+        freq_bins = input_window // 2 + 1
+
+        self.input_projection = nn.Linear(feature_count, d_model)
+        self.time_encoder = nn.LSTM(d_model, d_model, num_layers=1, batch_first=True)
+
+        self.freq_real = nn.Parameter(torch.ones(freq_bins, d_model))
+        self.freq_imag = nn.Parameter(torch.zeros(freq_bins, d_model))
+
+        self.q_projection = nn.Linear(d_model, d_model)
+        self.k_projection = nn.Linear(d_model, d_model)
+        self.v_projection = nn.Linear(d_model, d_model)
+        self.attn_output = nn.Linear(d_model, d_model)
+
+        self.time_norm = nn.LayerNorm(d_model)
+        self.freq_norm = nn.LayerNorm(d_model)
+        self.attn_norm = nn.LayerNorm(d_model)
+        self.fusion_norm = nn.LayerNorm(d_model)
+        self.activation = nn.GELU()
+
+        self.gate = nn.Sequential(
+            nn.Linear(feature_count * 2, d_ff),
+            nn.GELU(),
+            nn.Linear(d_ff, 3),
+        )
+        self.output = nn.Linear(input_window * d_model, horizon)
+        self.reset_parameters()
+
+    def reset_parameters(self) -> None:
+        nn.init.xavier_uniform_(self.input_projection.weight)
+        nn.init.zeros_(self.input_projection.bias)
+        for name, parameter in self.time_encoder.named_parameters():
+            if "weight" in name:
+                nn.init.xavier_uniform_(parameter)
+            elif "bias" in name:
+                nn.init.zeros_(parameter)
+        for module in [
+            self.q_projection,
+            self.k_projection,
+            self.v_projection,
+            self.attn_output,
+            *[layer for layer in self.gate if isinstance(layer, nn.Linear)],
+            *[layer for layer in self.output if isinstance(layer, nn.Linear)],
+        ]:
+            nn.init.xavier_uniform_(module.weight)
+            nn.init.zeros_(module.bias)
+        nn.init.ones_(self.freq_real)
+        nn.init.zeros_(self.freq_imag)
+
+    def frequency_branch(self, projected: torch.Tensor) -> torch.Tensor:
+        freq = torch.fft.rfft(projected, n=self.input_window, dim=1, norm="ortho")
+        spectral_filter = torch.complex(self.freq_real, self.freq_imag).unsqueeze(0)
+        hidden = torch.fft.irfft(freq * spectral_filter, n=self.input_window, dim=1, norm="ortho")
+        return self.freq_norm(self.activation(hidden))
+
+    def frequency_attention(self, hidden: torch.Tensor) -> torch.Tensor:
+        q_freq = torch.fft.rfft(self.q_projection(hidden), n=self.input_window, dim=1, norm="ortho")
+        k_freq = torch.fft.rfft(self.k_projection(hidden), n=self.input_window, dim=1, norm="ortho")
+        v_freq = torch.fft.rfft(self.v_projection(hidden), n=self.input_window, dim=1, norm="ortho")
+        score = q_freq * torch.conj(k_freq) * self.scale
+        spectral_gate = torch.complex(torch.tanh(score.real), torch.tanh(score.imag))
+        attended = torch.fft.irfft(spectral_gate * v_freq, n=self.input_window, dim=1, norm="ortho")
+        return self.attn_norm(self.attn_output(attended))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        projected = self.input_projection(x)
+        time_hidden, _ = self.time_encoder(projected)
+        h_time = self.time_norm(time_hidden)
+        h_freq = self.frequency_branch(projected)
+        h_attn = self.frequency_attention(h_time)
+
+        gate_input = torch.cat([x.mean(dim=1), x[:, -1, :]], dim=-1)
+        weights = torch.softmax(self.gate(gate_input), dim=-1).unsqueeze(1).unsqueeze(-1)
+        fused = weights[:, :, 0] * h_time + weights[:, :, 1] * h_freq + weights[:, :, 2] * h_attn
+        fused = self.fusion_norm(fused)
+        return self.output(fused.reshape(fused.shape[0], self.input_window * self.d_model))
+
+
 def build_model(model_name: str, config: dict, feature_count: int, horizon: int) -> nn.Module:
     input_window = int(config["inputWindow"])
     model_size = config["modelSize"]
@@ -129,13 +229,12 @@ def build_model(model_name: str, config: dict, feature_count: int, horizon: int)
             int(model_size["dModel"]),
             int(model_size["dFF"]),
         )
-    if model_name == "cnn_transformer":
-        return CNNTransformerForecaster(
+    if model_name in {"fd_da_net", "cnn_transformer"}:
+        return FDDANetForecaster(
             input_window,
             feature_count,
             horizon,
             int(model_size["dModel"]),
             int(model_size["dFF"]),
-            int(model_size["convKernel"]),
         )
     raise ValueError(f"Unknown model: {model_name}")

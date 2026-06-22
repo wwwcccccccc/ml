@@ -15,14 +15,18 @@ from .data import project_path, read_csv, read_json
 MODEL_LABELS = {
     "lstm": "LSTM",
     "transformer": "Transformer",
-    "cnn_transformer": "CNN-Transformer",
+    "fd_da_net": "FD-DA-Net",
+    "cnn_transformer": "CNN-Transformer (legacy)",
 }
 COLORS = {
     "GroundTruth": "#111827",
     "lstm": "#2563eb",
     "transformer": "#dc2626",
+    "fd_da_net": "#059669",
     "cnn_transformer": "#059669",
 }
+ACTIVE_MODELS = ["lstm", "transformer", "fd_da_net"]
+LEGACY_MODELS = ["lstm", "transformer", "cnn_transformer"]
 
 
 def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
@@ -217,8 +221,20 @@ def draw_comparison_png(
 
 def ordered_summary_rows(summary_path: Path | None = None) -> List[Dict[str, object]]:
     rows = read_csv(summary_path or project_path("results", "metrics_summary.csv"))
-    order = {"lstm": 0, "transformer": 1, "cnn_transformer": 2}
-    return sorted(rows, key=lambda row: (int(row["horizon"]), order[str(row["model"])]))
+    order = {"lstm": 0, "transformer": 1, "fd_da_net": 2, "cnn_transformer": 3}
+    return sorted(rows, key=lambda row: (int(row["horizon"]), order.get(str(row["model"]), 99)))
+
+
+def models_available(results_dir: Path, horizon: int, seed: int, models: Sequence[str]) -> bool:
+    return all((results_dir / "predictions" / f"{model}_h{horizon}_seed{seed}.json").exists() for model in models)
+
+
+def models_for_results(results_dir: Path, horizons: Sequence[int], seed: int) -> List[str]:
+    if all(models_available(results_dir, horizon, seed, ACTIVE_MODELS) for horizon in horizons):
+        return ACTIVE_MODELS
+    if all(models_available(results_dir, horizon, seed, LEGACY_MODELS) for horizon in horizons):
+        return LEGACY_MODELS
+    return ACTIVE_MODELS
 
 
 def render_metrics_svg(
@@ -344,10 +360,13 @@ def main() -> None:
         results_dir = project_path(args.results_dir)
     output_dir = results_dir / "figures"
     output_dir.mkdir(parents=True, exist_ok=True)
-    for horizon in [int(value) for value in config["horizons"]]:
+    horizons = [int(value) for value in config["horizons"]]
+    seed = int(config["seeds"][0])
+    plot_models = models_for_results(results_dir, horizons, seed)
+    for horizon in horizons:
         files = [
-            results_dir / "predictions" / f"{model}_h{horizon}_seed{int(config['seeds'][0])}.json"
-            for model in MODEL_LABELS
+            results_dir / "predictions" / f"{model}_h{horizon}_seed{seed}.json"
+            for model in plot_models
         ]
         existing = [path for path in files if path.exists()]
         if len(existing) != 3:
@@ -387,8 +406,8 @@ def main() -> None:
     )
     train_horizon = 90
     train_files = [
-        results_dir / "predictions" / f"{model}_h{train_horizon}_seed{int(config['seeds'][0])}_train.json"
-        for model in MODEL_LABELS
+        results_dir / "predictions" / f"{model}_h{train_horizon}_seed{seed}_train.json"
+        for model in plot_models
     ]
     if all(path.exists() for path in train_files):
         title = "Training Set: 90-day Forecast vs Ground Truth"

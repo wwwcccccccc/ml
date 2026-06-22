@@ -14,7 +14,8 @@ from .data import project_path, read_csv, read_json
 MODEL_LABELS = {
     "lstm": "LSTM",
     "transformer": "Transformer",
-    "cnn_transformer": "CNN-Transformer",
+    "fd_da_net": "FD-DA-Net",
+    "cnn_transformer": "CNN-Transformer (历史结果)",
 }
 
 
@@ -78,8 +79,8 @@ def format_number(value: float, digits: int = 3) -> str:
 
 def ordered_summary_rows() -> List[Dict[str, str]]:
     rows = read_csv(project_path("results", "metrics_summary.csv"))
-    order = {"lstm": 0, "transformer": 1, "cnn_transformer": 2}
-    return sorted(rows, key=lambda row: (int(row["horizon"]), order[str(row["model"])]))
+    order = {"lstm": 0, "transformer": 1, "fd_da_net": 2, "cnn_transformer": 3}
+    return sorted(rows, key=lambda row: (int(row["horizon"]), order.get(str(row["model"]), 99)))
 
 
 def metric_table_markdown(rows: Sequence[Dict[str, str]]) -> str:
@@ -158,9 +159,9 @@ LSTM 模型使用单层 LSTM 编码 `90 × {len(config['featureColumns'])}` 的�
 
 Transformer 模型采用 Encoder-only 结构。输入特征先投影到 `d_model={config['modelSize']['dModel']}` 的隐藏空间并加入正余弦位置编码，然后通过单层自注意力 Encoder 和前馈网络建模日期之间的依赖，最后展平并用线性层输出多步预测。
 
-### 2.4 CNN-Transformer 改进模型
+### 2.4 FD-DA-Net 改进模型
 
-开放题采用 CNN-Transformer：在 Transformer Encoder 前加入一维卷积层，先提取连续几天的局部用电波动和周期模式，再交给注意力模块建模较长距离依赖。该结构为长期预测引入局部平滑和局部模式提取的归纳偏置。
+开放题将原 CNN-Transformer 替换为 FD-DA-Net（Frequency-Domain Dynamic Attention Network）。该模型包含三类特征源：时域 LSTM 分支提取局部连续变化，频域 FFT 分支提取周期和全局趋势，频域自注意力分支在频域中对 Q/K/V 做逐元素交互，再通过 IFFT 回到时域。最后使用轻量级门控网络对三路特征进行 softmax 加权融合，使模型可根据输入样本在局部时序、全局周期和频域增强之间自适应分配权重。该结构保留长序列建模能力，同时把注意力核心计算放在 FFT 域中，目标是降低传统时域注意力的二次复杂度压力。
 
 ## 3. 结果与分析
 
@@ -178,7 +179,7 @@ Transformer 模型采用 Encoder-only 结构。输入特征先投影到 `d_model
 
 ![MSE指标对比](figures/metrics_mse.png)
 
-从结果可以观察到，长期预测通常更难维持日级波动与季节趋势，因此 365 天任务对模型稳定性要求更高。LSTM 将历史窗口压缩为隐状态，输出通常更平滑；Transformer 可直接建模输入窗口内任意日期关系，但在小样本日级数据上对初始化更敏感；CNN-Transformer 通过卷积前端提取局部模式，在结构上更适合同时处理局部连续性和较长依赖。
+从结果可以观察到，长期预测通常更难维持日级波动与季节趋势，因此 365 天任务对模型稳定性要求更高。LSTM 将历史窗口压缩为隐状态，输出通常更平滑；Transformer 可直接建模输入窗口内任意日期关系，但在小样本日级数据上对初始化更敏感；FD-DA-Net 通过时域、频域和频域注意力三路融合引入周期性归纳偏置，结构上更适合同时处理局部连续性、长期周期和突发波动。
 
 ## 4. 讨论
 
@@ -436,8 +437,8 @@ def generate_pdf(rows: Sequence[Dict[str, str]]) -> None:
     add_heading("2.3 Transformer", 3)
     add_paragraph("Transformer 模型采用 Encoder-only 结构。输入特征先投影到 d_model=16 的隐藏空间并加入正余弦位置编码，然后通过单层自注意力 Encoder 和前馈网络建模日期之间的依赖，最后展平并用线性层输出多步预测。")
 
-    add_heading("2.4 CNN-Transformer 改进模型", 3)
-    add_paragraph("开放题采用 CNN-Transformer：在 Transformer Encoder 前加入一维卷积层，先提取连续几天的局部用电波动和周期模式，再交给注意力模块建模较长距离依赖。该结构为长期预测引入局部平滑和局部模式提取的归纳偏置。")
+    add_heading("2.4 FD-DA-Net 改进模型", 3)
+    add_paragraph("开放题将原 CNN-Transformer 替换为 FD-DA-Net（Frequency-Domain Dynamic Attention Network）。该模型包含三类特征源：时域 LSTM 分支提取局部连续变化，频域 FFT 分支提取周期和全局趋势，频域自注意力分支在频域中对 Q/K/V 做逐元素交互，再通过 IFFT 回到时域。最后使用轻量级门控网络对三路特征进行 softmax 加权融合，使模型可根据输入样本在局部时序、全局周期和频域增强之间自适应分配权重。该结构保留长序列建模能力，同时把注意力核心计算放在 FFT 域中，目标是降低传统时域注意力的二次复杂度压力。")
 
     add_heading("3. 结果与分析", 2)
     add_paragraph(
@@ -453,7 +454,7 @@ def generate_pdf(rows: Sequence[Dict[str, str]]) -> None:
     add_figure("comparison_h365.png", "图 2：365 天预测曲线对比")
     add_figure("metrics_mse.png", "图 3：MSE 指标对比")
     add_paragraph(
-        "从结果可以观察到，长期预测通常更难维持日级波动与季节趋势，因此 365 天任务对模型稳定性要求更高。LSTM 将历史窗口压缩为隐状态，输出通常更平滑；Transformer 可直接建模输入窗口内任意日期关系，但在小样本日级数据上对初始化更敏感；CNN-Transformer 通过卷积前端提取局部模式，在结构上更适合同时处理局部连续性和较长依赖。"
+        "从结果可以观察到，长期预测通常更难维持日级波动与季节趋势，因此 365 天任务对模型稳定性要求更高。LSTM 将历史窗口压缩为隐状态，输出通常更平滑；Transformer 可直接建模输入窗口内任意日期关系，但在小样本日级数据上对初始化更敏感；FD-DA-Net 通过时域、频域和频域注意力三路融合引入周期性归纳偏置，结构上更适合同时处理局部连续性、长期周期和突发波动。"
     )
 
     add_heading("4. 讨论", 2)

@@ -13,7 +13,7 @@ Three model families are implemented:
 
 - LSTM
 - Transformer encoder
-- CNN-Transformer improved model
+- FD-DA-Net improved model, replacing the previous CNN-Transformer branch
 
 Each model and horizon is trained with five random seeds. The final evaluation reports MSE and MAE mean/std.
 
@@ -65,6 +65,8 @@ npm run train
 Run the PyTorch CUDA experiments used for the updated report. The shared config sets all three models to a 100-epoch maximum, with `input_window = 90`, horizons `[90, 365]`, seeds `[7, 11, 13, 17, 19]`, batch size 128, and validation-loss early stopping with best-weight restoration.
 
 Input features and the target are scaled to `[0, 1]` with train-only MinMax scaling. Validation and test samples use the training split's fitted minimum and maximum values without refitting or clipping.
+
+The third PyTorch model is now `fd_da_net` (Frequency-Domain Dynamic Attention Network). It combines an LSTM time branch, an FFT spectral branch, frequency-domain Q/K/V interaction, and softmax dynamic gating. The old CLI name `cnn_transformer` is accepted as a compatibility alias, but new runs are saved with the `fd_da_net` model key.
 
 ```bash
 python -m py_src.train

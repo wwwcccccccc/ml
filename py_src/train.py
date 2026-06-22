@@ -26,7 +26,8 @@ from .data import (
 from .models import build_model
 
 
-MODEL_NAMES = ["lstm", "transformer", "cnn_transformer"]
+MODEL_NAMES = ["lstm", "transformer", "fd_da_net"]
+MODEL_ALIASES = {"cnn_transformer": "fd_da_net"}
 METRIC_COLUMNS = [
     "model",
     "horizon",
@@ -50,6 +51,10 @@ def parse_int_list(value: str) -> List[int]:
 
 def parse_str_list(value: str) -> List[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def canonical_model_name(model_name: str) -> str:
+    return MODEL_ALIASES.get(model_name, model_name)
 
 
 def set_seed(seed: int) -> None:
@@ -129,6 +134,7 @@ def train_one(
     device: torch.device,
     output_dir: Path | None = None,
 ) -> Dict[str, object]:
+    model_name = canonical_model_name(model_name)
     set_seed(seed)
     config = dataset.config
     batch_size = int(config["batchSize"])
@@ -367,10 +373,14 @@ def main() -> None:
     if os.environ.get("SMOKE_TEST") == "1":
         config["epochs"]["lstm"] = 1
         config["epochs"]["transformer"] = 1
-        config["epochs"]["cnn_transformer"] = 1
+        config["epochs"]["fd_da_net"] = 1
         config["seeds"] = [int(config["seeds"][0])]
 
-    model_names = [model for model in parse_str_list(args.models) if model in MODEL_NAMES]
+    model_names = []
+    for raw_model in parse_str_list(args.models):
+        model = canonical_model_name(raw_model)
+        if model in MODEL_NAMES and model not in model_names:
+            model_names.append(model)
     horizons = parse_int_list(args.horizons) if args.horizons else [int(value) for value in config["horizons"]]
     seeds = parse_int_list(args.seeds) if args.seeds else [int(value) for value in config["seeds"]]
     if not torch.cuda.is_available() and not args.allow_cpu:
