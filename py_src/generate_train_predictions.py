@@ -28,7 +28,7 @@ def main() -> None:
     )
     for model_name in MODEL_NAMES:
         print(f"Generating train prediction for {model_name} h={args.horizon} seed={seed}...", flush=True)
-        row = train_one(dataset, model_name, seed, device)
+        row = train_one(dataset, model_name, seed, device, project_path("results"))
         print(
             f"Done {model_name}: best_epoch={row['best_epoch']}, epochs_trained={row['epochs_trained']}",
             flush=True,

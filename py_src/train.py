@@ -7,6 +7,7 @@ import os
 import platform
 import random
 import time
+from pathlib import Path
 from typing import Dict, Iterable, List, Sequence
 
 import torch
@@ -119,7 +120,13 @@ def predict_rows(model: nn.Module, x: torch.Tensor, device: torch.device, batch_
     return rows
 
 
-def train_one(dataset: ForecastDataset, model_name: str, seed: int, device: torch.device) -> Dict[str, object]:
+def train_one(
+    dataset: ForecastDataset,
+    model_name: str,
+    seed: int,
+    device: torch.device,
+    output_dir: Path | None = None,
+) -> Dict[str, object]:
     set_seed(seed)
     config = dataset.config
     batch_size = int(config["batchSize"])
@@ -134,7 +141,6 @@ def train_one(dataset: ForecastDataset, model_name: str, seed: int, device: torc
     patience = int(early_config.get("patience", 15))
     min_delta = float(early_config.get("minDelta", 0.0))
     best_val_loss = math.inf
-    best_train_loss = math.inf
     best_epoch = 0
     best_state = None
     epochs_without_improvement = 0
@@ -161,9 +167,9 @@ def train_one(dataset: ForecastDataset, model_name: str, seed: int, device: torc
         val_epoch_loss = evaluate_loss(model, dataset.val.x, dataset.val.y, device, batch_size)
         if val_epoch_loss < best_val_loss - min_delta:
             best_val_loss = val_epoch_loss
-            best_train_loss = train_epoch_loss
             best_epoch = epoch
-            best_state = copy.deepcopy({key: value.detach().cpu() for key, value in model.state_dict().items()})
+            if early_enabled:
+                best_state = copy.deepcopy({key: value.detach().cpu() for key, value in model.state_dict().items()})
             epochs_without_improvement = 0
         else:
             epochs_without_improvement += 1
@@ -182,7 +188,7 @@ def train_one(dataset: ForecastDataset, model_name: str, seed: int, device: torc
             )
             break
 
-    if best_state is not None:
+    if early_enabled and best_state is not None:
         model.load_state_dict({key: value.to(device) for key, value in best_state.items()})
     train_loss = evaluate_loss(model, dataset.train.x, dataset.train.y, device, batch_size)
     val_loss = evaluate_loss(model, dataset.val.x, dataset.val.y, device, batch_size)
@@ -192,8 +198,9 @@ def train_one(dataset: ForecastDataset, model_name: str, seed: int, device: torc
     pred_flat = flatten(pred_raw)
     metrics = {"mse": mse(true_flat, pred_flat), "mae": mae(true_flat, pred_flat)}
     seconds = time.time() - start_time
-    save_representative_prediction(dataset, model_name, seed, pred_raw)
-    save_representative_train_prediction(dataset, model, model_name, seed, device)
+    result_dir = output_dir or project_path("results")
+    save_representative_prediction(dataset, model_name, seed, pred_raw, result_dir)
+    save_representative_train_prediction(dataset, model, model_name, seed, device, result_dir)
     return {
         "model": model_name,
         "horizon": dataset.horizon,
@@ -214,13 +221,14 @@ def save_representative_prediction(
     model_name: str,
     seed: int,
     pred_raw: Sequence[Sequence[float]],
+    output_dir: Path,
 ) -> None:
     first_seed = int(dataset.config["seeds"][0])
     if seed != first_seed:
         return
     sample_index = math.floor(len(dataset.test.samples) * 0.65)
     write_json(
-        project_path("results", "predictions", f"{model_name}_h{dataset.horizon}_seed{seed}.json"),
+        output_dir / "predictions" / f"{model_name}_h{dataset.horizon}_seed{seed}.json",
         {
             "model": model_name,
             "horizon": dataset.horizon,
@@ -239,6 +247,7 @@ def save_representative_train_prediction(
     model_name: str,
     seed: int,
     device: torch.device,
+    output_dir: Path,
 ) -> None:
     first_seed = int(dataset.config["seeds"][0])
     if seed != first_seed:
@@ -247,11 +256,7 @@ def save_representative_train_prediction(
     pred_norm = predict_rows(model, dataset.train.x[sample_index : sample_index + 1], device, 1)
     pred_raw = inverse_target_rows(pred_norm, dataset.scaler)[0]
     write_json(
-        project_path(
-            "results",
-            "predictions",
-            f"{model_name}_h{dataset.horizon}_seed{seed}_train.json",
-        ),
+        output_dir / "predictions" / f"{model_name}_h{dataset.horizon}_seed{seed}_train.json",
         {
             "model": model_name,
             "horizon": dataset.horizon,
@@ -289,22 +294,22 @@ def aggregate_metrics(rows: Iterable[Dict[str, object]]) -> List[Dict[str, objec
     return summary
 
 
-def save_metrics(rows: Sequence[Dict[str, object]]) -> None:
-    write_csv(project_path("results", "metrics_runs.csv"), rows, METRIC_COLUMNS)
+def save_metrics(rows: Sequence[Dict[str, object]], output_dir: Path | None = None) -> None:
+    result_dir = output_dir or project_path("results")
+    write_csv(result_dir / "metrics_runs.csv", rows, METRIC_COLUMNS)
     summary = aggregate_metrics(rows)
     write_csv(
-        project_path("results", "metrics_summary.csv"),
+        result_dir / "metrics_summary.csv",
         summary,
         ["model", "horizon", "runs", "mse_mean", "mse_std", "mae_mean", "mae_std"],
     )
-    write_json(project_path("results", "metrics_summary.json"), summary)
+    write_json(result_dir / "metrics_summary.json", summary)
 
 
-def write_environment_info(device: torch.device) -> None:
+def write_environment_info(device: torch.device, output_dir: Path, config: Dict[str, object]) -> None:
     gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
-    config = read_json(project_path("config", "project_config.json"))
     write_json(
-        project_path("results", "environment.json"),
+        output_dir / "environment.json",
         {
             "python": platform.python_version(),
             "pytorch": torch.__version__,
@@ -323,10 +328,14 @@ def main() -> None:
     parser.add_argument("--models", default=os.environ.get("ONLY_MODEL", ",".join(MODEL_NAMES)))
     parser.add_argument("--horizons", default=os.environ.get("ONLY_HORIZON", ""))
     parser.add_argument("--seeds", default=os.environ.get("ONLY_SEED", ""))
+    parser.add_argument("--output-dir", default="results")
+    parser.add_argument("--disable-early-stopping", action="store_true")
     parser.add_argument("--allow-cpu", action="store_true")
     args = parser.parse_args()
 
     config = read_json(project_path("config", "project_config.json"))
+    if args.disable_early_stopping:
+        config["earlyStopping"]["enabled"] = False
     if os.environ.get("SMOKE_TEST") == "1":
         config["epochs"]["lstm"] = 1
         config["epochs"]["transformer"] = 1
@@ -339,9 +348,13 @@ def main() -> None:
     if not torch.cuda.is_available() and not args.allow_cpu:
         raise RuntimeError("CUDA is not available. Re-run with GPU access or pass --allow-cpu for debugging only.")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    output_dir = Path(args.output_dir)
+    if not output_dir.is_absolute():
+        output_dir = project_path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
     if device.type == "cuda":
         torch.set_float32_matmul_precision("high")
-    write_environment_info(device)
+    write_environment_info(device, output_dir, config)
     print(
         f"Using Python {platform.python_version()}, PyTorch {torch.__version__}, "
         f"CUDA {torch.version.cuda}, device={torch.cuda.get_device_name(0) if device.type == 'cuda' else 'CPU'}",
@@ -354,6 +367,7 @@ def main() -> None:
         dataset.config["batchSize"] = int(config["batchSize"])
         dataset.config["epochs"] = dict(config["epochs"])
         dataset.config["seeds"] = list(config["seeds"])
+        dataset.config["earlyStopping"] = dict(config["earlyStopping"])
         print(
             f"Dataset h={horizon}: train={dataset.train.x.shape[0]}, val={dataset.val.x.shape[0]}, "
             f"test={dataset.test.x.shape[0]}, features={dataset.feature_count}",
@@ -362,17 +376,17 @@ def main() -> None:
         for model_name in model_names:
             for seed in seeds:
                 print(f"Training {model_name} horizon={horizon} seed={seed}...", flush=True)
-                row = train_one(dataset, model_name, seed, device)
+                row = train_one(dataset, model_name, seed, device, output_dir)
                 metric_rows.append(row)
-                save_metrics(metric_rows)
+                save_metrics(metric_rows, output_dir)
                 print(
                     f"Done {model_name} h={horizon} seed={seed}: "
                     f"MSE={float(row['mse']):.3f}, MAE={float(row['mae']):.3f}, "
                     f"{float(row['seconds']):.1f}s",
                     flush=True,
                 )
-    save_metrics(metric_rows)
-    print("Wrote results/metrics_runs.csv, results/metrics_summary.csv, and results/metrics_summary.json", flush=True)
+    save_metrics(metric_rows, output_dir)
+    print(f"Wrote metrics and predictions to {output_dir}", flush=True)
 
 
 if __name__ == "__main__":

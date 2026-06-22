@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import html
 import json
 import math
@@ -214,8 +215,8 @@ def draw_comparison_png(
     image.save(output_path)
 
 
-def ordered_summary_rows() -> List[Dict[str, object]]:
-    rows = read_csv(project_path("results", "metrics_summary.csv"))
+def ordered_summary_rows(summary_path: Path | None = None) -> List[Dict[str, object]]:
+    rows = read_csv(summary_path or project_path("results", "metrics_summary.csv"))
     order = {"lstm": 0, "transformer": 1, "cnn_transformer": 2}
     return sorted(rows, key=lambda row: (int(row["horizon"]), order[str(row["model"])]))
 
@@ -320,12 +321,18 @@ def draw_metrics_png(rows: Sequence[Dict[str, object]], output_path: Path) -> No
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate experiment figures.")
+    parser.add_argument("--results-dir", default="results")
+    args = parser.parse_args()
     config = read_json(project_path("config", "project_config.json"))
-    output_dir = project_path("results", "figures")
+    results_dir = Path(args.results_dir)
+    if not results_dir.is_absolute():
+        results_dir = project_path(args.results_dir)
+    output_dir = results_dir / "figures"
     output_dir.mkdir(parents=True, exist_ok=True)
     for horizon in [int(value) for value in config["horizons"]]:
         files = [
-            project_path("results", "predictions", f"{model}_h{horizon}_seed{int(config['seeds'][0])}.json")
+            results_dir / "predictions" / f"{model}_h{horizon}_seed{int(config['seeds'][0])}.json"
             for model in MODEL_LABELS
         ]
         existing = [path for path in files if path.exists()]
@@ -333,16 +340,12 @@ def main() -> None:
             raise FileNotFoundError(f"Expected 3 prediction files for horizon {horizon}, found {len(existing)}")
         render_comparison_svg(horizon, existing, output_dir / f"comparison_h{horizon}.svg")
         draw_comparison_png(horizon, existing, output_dir / f"comparison_h{horizon}.png")
-    rows = ordered_summary_rows()
+    rows = ordered_summary_rows(results_dir / "metrics_summary.csv")
     render_metrics_svg(rows, output_dir / "metrics_mse.svg")
     draw_metrics_png(rows, output_dir / "metrics_mse.png")
     train_horizon = 90
     train_files = [
-        project_path(
-            "results",
-            "predictions",
-            f"{model}_h{train_horizon}_seed{int(config['seeds'][0])}_train.json",
-        )
+        results_dir / "predictions" / f"{model}_h{train_horizon}_seed{int(config['seeds'][0])}_train.json"
         for model in MODEL_LABELS
     ]
     if all(path.exists() for path in train_files):
@@ -359,7 +362,7 @@ def main() -> None:
             output_dir / "training_comparison_h90.png",
             title,
         )
-    print("Wrote comparison and metric figures to results/figures")
+    print(f"Wrote comparison and metric figures to {output_dir}")
 
 
 if __name__ == "__main__":

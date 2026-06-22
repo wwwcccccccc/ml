@@ -1,0 +1,20 @@
+{
+  "python": "3.10.12",
+  "pytorch": "2.8.0+cu129",
+  "cuda_available": true,
+  "torch_cuda": "12.9",
+  "device": "cuda",
+  "gpu_name": "NVIDIA A100-SXM4-40GB",
+  "early_stopping": {
+    "enabled": false,
+    "patience": 15,
+    "minDelta": 0.0005
+  },
+  "scaler": {
+    "type": "minmax",
+    "featureRange": [
+      0,
+      1
+    ]
+  }
+}
