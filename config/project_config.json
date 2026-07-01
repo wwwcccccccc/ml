@@ -11,8 +11,26 @@
   "batchSize": 128,
   "epochs": {
     "lstm": 100,
+    "lstm_32": 100,
+    "lstm_64": 100,
+    "lstm_2x32": 100,
+    "lstm_2x64": 100,
     "transformer": 100,
-    "fd_da_net": 100
+    "cnn_transformer": 100,
+    "cnn_transformer_freq": 100,
+    "cnn_transformer_residual": 100,
+    "cnn_transformer_freq_residual": 100,
+    "fd_da_net": 100,
+    "tcn_freq_revin": 100,
+    "lstm_freq_revin": 100,
+    "target_linear": 100,
+    "target_nlinear": 100,
+    "multivar_nlinear": 100,
+    "improved_time": 100,
+    "improved_time_residual": 100,
+    "improved_time_residual_fft": 100,
+    "improved_time_residual_attn": 100,
+    "improved_full_residual": 100
   },
   "earlyStopping": {
     "enabled": true,
@@ -21,14 +39,47 @@
   },
   "learningRate": {
     "lstm": 0.006,
+    "lstm_32": 0.004,
+    "lstm_64": 0.003,
+    "lstm_2x32": 0.003,
+    "lstm_2x64": 0.002,
     "transformer": 0.004,
-    "fd_da_net": 0.004
+    "cnn_transformer": 0.004,
+    "cnn_transformer_freq": 0.004,
+    "cnn_transformer_residual": 0.004,
+    "cnn_transformer_freq_residual": 0.004,
+    "fd_da_net": 0.004,
+    "tcn_freq_revin": 0.003,
+    "lstm_freq_revin": 0.003,
+    "target_linear": 0.01,
+    "target_nlinear": 0.01,
+    "multivar_nlinear": 0.01,
+    "improved_time": 0.004,
+    "improved_time_residual": 0.004,
+    "improved_time_residual_fft": 0.004,
+    "improved_time_residual_attn": 0.004,
+    "improved_full_residual": 0.004
   },
   "modelSize": {
     "lstmUnits": 16,
     "dModel": 16,
     "dFF": 32,
     "convKernel": 5
+  },
+  "frequencyLoss": {
+    "models": ["tcn_freq_revin", "lstm_freq_revin"],
+    "weight": 0.05,
+    "topK": 16
+  },
+  "scheduler": {
+    "tcn_freq_revin": {
+      "enabled": true,
+      "warmupEpochs": 5
+    },
+    "lstm_freq_revin": {
+      "enabled": true,
+      "warmupEpochs": 5
+    }
   },
   "weatherStation": {
     "numPoste": "75114001",

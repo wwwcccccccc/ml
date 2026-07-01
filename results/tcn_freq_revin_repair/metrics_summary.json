@@ -1,0 +1,28 @@
+[
+  {
+    "model": "tcn_freq_revin",
+    "horizon": 90,
+    "runs": 5,
+    "mse_mean": 204052.71457352422,
+    "mse_std": 10106.768491565908,
+    "mae_mean": 339.66385107612035,
+    "mae_std": 9.073328582080494,
+    "mse_normalized_mean": 0.016567211351829328,
+    "mse_normalized_std": 0.0008205769953969525,
+    "mae_normalized_mean": 0.09678383970368927,
+    "mae_normalized_std": 0.002585354795659819
+  },
+  {
+    "model": "tcn_freq_revin",
+    "horizon": 365,
+    "runs": 5,
+    "mse_mean": 217963.86671306257,
+    "mse_std": 15321.05571487258,
+    "mae_mean": 360.3862617829915,
+    "mae_std": 17.77629167968511,
+    "mse_normalized_mean": 0.017696669440001037,
+    "mse_normalized_std": 0.0012439294060851078,
+    "mae_normalized_mean": 0.10268848465574525,
+    "mae_normalized_std": 0.005065177711065685
+  }
+]

@@ -16,7 +16,12 @@ MODEL_LABELS = {
     "lstm": "LSTM",
     "transformer": "Transformer",
     "fd_da_net": "FD-DA-Net",
-    "cnn_transformer": "CNN-Transformer (legacy)",
+    "cnn_transformer": "CNN-T",
+    "cnn_transformer_freq": "CNN-T+FFT",
+    "cnn_transformer_residual": "CNN-T+Res",
+    "cnn_transformer_freq_residual": "CNN-T+FFT+Res",
+    "tcn_freq_revin": "TCN+RevIN+Freq",
+    "lstm_freq_revin": "LSTM+RevIN+Freq",
 }
 COLORS = {
     "GroundTruth": "#111827",
@@ -24,6 +29,11 @@ COLORS = {
     "transformer": "#dc2626",
     "fd_da_net": "#059669",
     "cnn_transformer": "#059669",
+    "cnn_transformer_freq": "#7c3aed",
+    "cnn_transformer_residual": "#f59e0b",
+    "cnn_transformer_freq_residual": "#0f766e",
+    "tcn_freq_revin": "#9333ea",
+    "lstm_freq_revin": "#0891b2",
 }
 ACTIVE_MODELS = ["lstm", "transformer", "fd_da_net"]
 LEGACY_MODELS = ["lstm", "transformer", "cnn_transformer"]

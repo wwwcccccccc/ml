@@ -1,0 +1,28 @@
+[
+  {
+    "model": "lstm_freq_revin",
+    "horizon": 90,
+    "runs": 5,
+    "mse_mean": 207815.9548113042,
+    "mse_std": 13200.82785621603,
+    "mae_mean": 344.9839924432563,
+    "mae_std": 17.694354856001922,
+    "mse_normalized_mean": 0.01687275201763249,
+    "mse_normalized_std": 0.0010717863305074963,
+    "mae_normalized_mean": 0.09829976115850211,
+    "mae_normalized_std": 0.005041830606891593
+  },
+  {
+    "model": "lstm_freq_revin",
+    "horizon": 365,
+    "runs": 5,
+    "mse_mean": 197379.4177718076,
+    "mse_std": 8914.963770393018,
+    "mae_mean": 334.9915222620181,
+    "mae_std": 9.306042012219768,
+    "mse_normalized_mean": 0.016025400734662913,
+    "mse_normalized_std": 0.0007238133811667628,
+    "mae_normalized_mean": 0.09545250597942898,
+    "mae_normalized_std": 0.002651664183813776
+  }
+]

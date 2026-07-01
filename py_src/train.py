@@ -26,8 +26,30 @@ from .data import (
 from .models import build_model
 
 
-MODEL_NAMES = ["lstm", "transformer", "fd_da_net"]
-MODEL_ALIASES = {"cnn_transformer": "fd_da_net"}
+MODEL_NAMES = [
+    "lstm",
+    "lstm_32",
+    "lstm_64",
+    "lstm_2x32",
+    "lstm_2x64",
+    "transformer",
+    "cnn_transformer",
+    "cnn_transformer_freq",
+    "cnn_transformer_residual",
+    "cnn_transformer_freq_residual",
+    "fd_da_net",
+    "tcn_freq_revin",
+    "lstm_freq_revin",
+    "target_linear",
+    "target_nlinear",
+    "multivar_nlinear",
+    "improved_time",
+    "improved_time_residual",
+    "improved_time_residual_fft",
+    "improved_time_residual_attn",
+    "improved_full_residual",
+]
+MODEL_ALIASES: Dict[str, str] = {}
 METRIC_COLUMNS = [
     "model",
     "horizon",
@@ -76,6 +98,28 @@ def mae(y_true: Sequence[float], y_pred: Sequence[float]) -> float:
     return sum(abs(a - b) for a, b in zip(y_true, y_pred)) / len(y_true)
 
 
+def frequency_magnitude_loss(y_pred: torch.Tensor, y_true: torch.Tensor, top_k: int) -> torch.Tensor:
+    pred_freq = torch.fft.rfft(y_pred, dim=1, norm="ortho")
+    true_freq = torch.fft.rfft(y_true, dim=1, norm="ortho")
+    usable = min(top_k, pred_freq.shape[1] - 1)
+    if usable <= 0:
+        return torch.zeros((), device=y_pred.device, dtype=y_pred.dtype)
+    return nn.functional.mse_loss(torch.abs(pred_freq[:, 1 : usable + 1]), torch.abs(true_freq[:, 1 : usable + 1]))
+
+
+def model_loss(
+    y_pred: torch.Tensor,
+    y_true: torch.Tensor,
+    loss_fn: nn.Module,
+    frequency_weight: float,
+    frequency_top_k: int,
+) -> torch.Tensor:
+    loss = loss_fn(y_pred, y_true)
+    if frequency_weight <= 0:
+        return loss
+    return loss + frequency_weight * frequency_magnitude_loss(y_pred, y_true, frequency_top_k)
+
+
 def mean(values: Sequence[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
@@ -101,9 +145,17 @@ def make_loader(dataset: ForecastDataset, split: str, batch_size: int, seed: int
     )
 
 
-def evaluate_loss(model: nn.Module, x: torch.Tensor, y: torch.Tensor, device: torch.device, batch_size: int) -> float:
+def evaluate_loss(
+    model: nn.Module,
+    x: torch.Tensor,
+    y: torch.Tensor,
+    device: torch.device,
+    batch_size: int,
+    frequency_weight: float = 0.0,
+    frequency_top_k: int = 16,
+) -> float:
     model.eval()
-    loss_fn = nn.MSELoss(reduction="sum")
+    loss_fn = nn.MSELoss()
     total = 0.0
     count = 0
     with torch.no_grad():
@@ -111,9 +163,33 @@ def evaluate_loss(model: nn.Module, x: torch.Tensor, y: torch.Tensor, device: to
             xb = x[start : start + batch_size].to(device, non_blocking=True)
             yb = y[start : start + batch_size].to(device, non_blocking=True)
             pred = model(xb)
-            total += float(loss_fn(pred, yb).item())
-            count += yb.numel()
-    return total / count
+            batch_loss = model_loss(pred, yb, loss_fn, frequency_weight, frequency_top_k)
+            total += float(batch_loss.item()) * yb.shape[0]
+            count += yb.shape[0]
+    return total / max(count, 1)
+
+
+def scheduler_for(
+    optimizer: torch.optim.Optimizer,
+    config: Dict[str, object],
+    model_name: str,
+    epochs: int,
+) -> torch.optim.lr_scheduler.LambdaLR | None:
+    scheduler_config = dict(config.get("scheduler", {}).get(model_name, {}))
+    if not scheduler_config.get("enabled", False):
+        return None
+    warmup_epochs = max(1, int(scheduler_config.get("warmupEpochs", 5)))
+
+    def lr_lambda(epoch_index: int) -> float:
+        epoch = epoch_index + 1
+        if epoch <= warmup_epochs:
+            return epoch / warmup_epochs
+        if epochs <= warmup_epochs:
+            return 1.0
+        progress = (epoch - warmup_epochs) / (epochs - warmup_epochs)
+        return 0.5 * (1.0 + math.cos(math.pi * min(max(progress, 0.0), 1.0)))
+
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
 
 
 def predict_rows(model: nn.Module, x: torch.Tensor, device: torch.device, batch_size: int) -> List[List[float]]:
@@ -143,6 +219,11 @@ def train_one(
     model = build_model(model_name, config, dataset.feature_count, dataset.horizon).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     loss_fn = nn.MSELoss()
+    scheduler = scheduler_for(optimizer, config, model_name, epochs)
+    frequency_loss_config = dict(config.get("frequencyLoss", {}))
+    frequency_models = set(str(item) for item in frequency_loss_config.get("models", []))
+    frequency_weight = float(frequency_loss_config.get("weight", 0.0)) if model_name in frequency_models else 0.0
+    frequency_top_k = int(frequency_loss_config.get("topK", 16))
     train_loader = make_loader(dataset, "train", batch_size, seed, device)
     early_config = config.get("earlyStopping", {})
     early_enabled = bool(early_config.get("enabled", False))
@@ -166,13 +247,21 @@ def train_one(
             yb = yb_cpu.to(device, non_blocking=True)
             optimizer.zero_grad(set_to_none=True)
             pred = model(xb)
-            loss = loss_fn(pred, yb)
+            loss = model_loss(pred, yb, loss_fn, frequency_weight, frequency_top_k)
             loss.backward()
             optimizer.step()
-            running += float(loss.item()) * yb.numel()
-            seen += yb.numel()
+            running += float(loss.item()) * yb.shape[0]
+            seen += yb.shape[0]
         train_epoch_loss = running / max(seen, 1)
-        val_epoch_loss = evaluate_loss(model, dataset.val.x, dataset.val.y, device, batch_size)
+        val_epoch_loss = evaluate_loss(
+            model,
+            dataset.val.x,
+            dataset.val.y,
+            device,
+            batch_size,
+            frequency_weight,
+            frequency_top_k,
+        )
         if val_epoch_loss < best_val_loss - min_delta:
             best_val_loss = val_epoch_loss
             best_epoch = epoch
@@ -195,11 +284,13 @@ def train_one(
                 flush=True,
             )
             break
+        if scheduler is not None:
+            scheduler.step()
 
     if early_enabled and best_state is not None:
         model.load_state_dict({key: value.to(device) for key, value in best_state.items()})
-    train_loss = evaluate_loss(model, dataset.train.x, dataset.train.y, device, batch_size)
-    val_loss = evaluate_loss(model, dataset.val.x, dataset.val.y, device, batch_size)
+    train_loss = evaluate_loss(model, dataset.train.x, dataset.train.y, device, batch_size, frequency_weight, frequency_top_k)
+    val_loss = evaluate_loss(model, dataset.val.x, dataset.val.y, device, batch_size, frequency_weight, frequency_top_k)
     pred_norm = predict_rows(model, dataset.test.x, device, batch_size)
     true_norm_flat = flatten(dataset.test.y.tolist())
     pred_norm_flat = flatten(pred_norm)
